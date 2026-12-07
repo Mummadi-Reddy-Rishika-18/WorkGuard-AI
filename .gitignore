@@ -1,0 +1,39 @@
+venv/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+db.sqlite3
+.env
+.env.*
+!.env.example
+media/
+.git/
+WorkGuard-AI.zip
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.env
+.env.*
+
+# Django private files
+backend/db.sqlite3
+backend/db_*.sqlite3
+backend/media/
+backend/staticfiles/
+
+# Backups and archives
+*.zip
+multicompany_review/
+PHASE1-INSTALL.txt
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Environment files
+.DS_Store
+Thumbs.db

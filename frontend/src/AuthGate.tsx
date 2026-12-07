@@ -1,0 +1,435 @@
+
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+
+type Mode = 'login' | 'register' | 'forgot' | 'reset'
+
+const API = '/api/auth'
+
+const field: React.CSSProperties = {
+  width: '100%',
+  boxSizing: 'border-box',
+  border: '1px solid #cbd5e1',
+  borderRadius: 9,
+  padding: 12,
+  fontSize: 15,
+}
+
+async function readResponse(response: Response) {
+  const text = await response.text()
+
+  if (!text.trim()) {
+    throw new Error(
+      `Server returned an empty response (HTTP ${response.status}). Please check the backend server.`
+    )
+  }
+
+  let data: any
+
+  try {
+    data = JSON.parse(text)
+  } catch {
+    throw new Error(
+      `Server returned an invalid response (HTTP ${response.status}). Check the Django backend and Vite proxy.`
+    )
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      data.detail ||
+      data.message ||
+      data.error ||
+      `Request failed (HTTP ${response.status}).`
+    )
+  }
+
+  return data
+}
+
+export default function AuthGate({ children }: { children: ReactNode }) {
+  const [token, setToken] = useState(
+    () => sessionStorage.getItem('workguard_token') || ''
+  )
+
+  const [mode, setMode] = useState<Mode>('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [uid, setUid] = useState('')
+  const [actionToken, setActionToken] = useState('')
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+
+    const action = params.get('auth_action')
+    const userId = params.get('uid')
+    const verificationToken = params.get('token')
+
+    if (action === 'verify' && userId && verificationToken) {
+      setBusy(true)
+      setError('')
+      setMessage('')
+
+      fetch(`${API}/verify-email/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          uid: userId,
+          token: verificationToken,
+        }),
+      })
+        .then(readResponse)
+        .then(data => {
+          setMessage(data.message || 'Email verified. You can now log in.')
+          setMode('login')
+        })
+        .catch(err => {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Email verification failed.'
+          )
+        })
+        .finally(() => {
+          setBusy(false)
+          window.history.replaceState({}, '', window.location.pathname)
+        })
+    } else if (action === 'reset' && userId && verificationToken) {
+      setUid(userId)
+      setActionToken(verificationToken)
+      setMode('reset')
+      window.history.replaceState({}, '', window.location.pathname)
+    }
+  }, [])
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+
+    setError('')
+    setMessage('')
+
+    if (mode === 'reset' && password !== confirm) {
+      setError('Passwords do not match.')
+      return
+    }
+
+    setBusy(true)
+
+    try {
+      const endpoint =
+        mode === 'login'
+          ? 'login'
+          : mode === 'register'
+            ? 'register'
+            : mode === 'forgot'
+              ? 'password-reset'
+              : 'password-reset-confirm'
+
+      let body: Record<string, string>
+
+      if (mode === 'reset') {
+        body = {
+          uid,
+          token: actionToken,
+          password,
+        }
+      } else if (mode === 'forgot') {
+        body = { email: email.trim() }
+      } else {
+        body = {
+          email: email.trim(),
+          password,
+        }
+      }
+
+      const response = await fetch(`${API}/${endpoint}/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+
+      const data = await readResponse(response)
+
+      if (mode === 'login') {
+        if (!data.token) {
+          throw new Error('Login response did not contain an authentication token.')
+        }
+
+        sessionStorage.setItem('workguard_token', data.token)
+        setToken(data.token)
+        return
+      }
+
+      setMessage(data.message || 'Request completed successfully.')
+
+      if (mode === 'register') {
+        setPassword('')
+        setMode('login')
+      }
+
+      if (mode === 'reset') {
+        setPassword('')
+        setConfirm('')
+        setMode('login')
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Something went wrong. Please try again.'
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function logout() {
+    const savedToken = sessionStorage.getItem('workguard_token') || ''
+
+    try {
+      await fetch(`${API}/logout/`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Token ${savedToken}`,
+        },
+      })
+    } catch {
+      // Clear the local session even if the server is unavailable.
+    }
+
+    sessionStorage.removeItem('workguard_token')
+    setToken('')
+    setMode('login')
+    setPassword('')
+    setError('')
+    setMessage('')
+  }
+
+  if (token) {
+    return (
+      <>
+        <button
+          onClick={logout}
+          style={{
+            position: 'fixed',
+            zIndex: 10000,
+            right: 16,
+            top: 12,
+            padding: '8px 14px',
+            border: '1px solid #cbd5e1',
+            borderRadius: 8,
+            background: '#fff',
+            cursor: 'pointer',
+          }}
+        >
+          Log out
+        </button>
+
+        {children}
+      </>
+    )
+  }
+
+  const title =
+    mode === 'login'
+      ? 'Welcome back'
+      : mode === 'register'
+        ? 'Create your account'
+        : mode === 'forgot'
+          ? 'Reset password'
+          : 'Choose a new password'
+
+  return (
+    <main
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        padding: 20,
+        background: '#f1f5f9',
+        fontFamily: 'Inter, system-ui, sans-serif',
+      }}
+    >
+      <section
+        style={{
+          width: '100%',
+          maxWidth: 420,
+          background: 'white',
+          padding: 32,
+          borderRadius: 18,
+          boxShadow: '0 15px 45px #0f172a18',
+        }}
+      >
+        <h1 style={{ margin: '0 0 5px', fontSize: 27 }}>
+          WorkGuard AI
+        </h1>
+
+        <p style={{ color: '#64748b', marginBottom: 24 }}>
+          {title}
+        </p>
+
+        {message && (
+          <p
+            style={{
+              padding: 10,
+              background: '#ecfdf5',
+              color: '#047857',
+              borderRadius: 8,
+            }}
+          >
+            {message}
+          </p>
+        )}
+
+        {error && (
+          <p
+            role="alert"
+            style={{
+              padding: 10,
+              background: '#fef2f2',
+              color: '#b91c1c',
+              borderRadius: 8,
+            }}
+          >
+            {error}
+          </p>
+        )}
+
+        <form
+          onSubmit={submit}
+          style={{
+            display: 'grid',
+            gap: 14,
+          }}
+        >
+          {mode !== 'reset' && (
+            <label>
+              Email address
+              <input
+                required
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                style={field}
+              />
+            </label>
+          )}
+
+          {['login', 'register', 'reset'].includes(mode) && (
+            <label>
+              {mode === 'reset' ? 'New password' : 'Password'}
+              <input
+                required
+                minLength={8}
+                type="password"
+                autoComplete={
+                  mode === 'login' ? 'current-password' : 'new-password'
+                }
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                style={field}
+              />
+            </label>
+          )}
+
+          {mode === 'reset' && (
+            <label>
+              Confirm password
+              <input
+                required
+                minLength={8}
+                type="password"
+                autoComplete="new-password"
+                value={confirm}
+                onChange={e => setConfirm(e.target.value)}
+                style={field}
+              />
+            </label>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy}
+            style={{
+              padding: 13,
+              border: 0,
+              borderRadius: 9,
+              background: '#2563eb',
+              color: 'white',
+              fontWeight: 700,
+              cursor: busy ? 'not-allowed' : 'pointer',
+              opacity: busy ? 0.7 : 1,
+            }}
+          >
+            {busy
+              ? 'Please wait…'
+              : mode === 'login'
+                ? 'Log in'
+                : mode === 'register'
+                  ? 'Create account'
+                  : mode === 'forgot'
+                    ? 'Send reset link'
+                    : 'Update password'}
+          </button>
+        </form>
+
+        <div
+          style={{
+            display: 'flex',
+            gap: 16,
+            marginTop: 18,
+            fontSize: 13,
+          }}
+        >
+          {mode === 'login' ? (
+            <>
+              <button onClick={() => {
+                setError('')
+                setMessage('')
+                setMode('register')
+              }}>
+                Create account
+              </button>
+
+              <button onClick={() => {
+                setError('')
+                setMessage('')
+                setMode('forgot')
+              }}>
+                Forgot password?
+              </button>
+            </>
+          ) : (
+            <button onClick={() => {
+              setError('')
+              setMessage('')
+              setMode('login')
+            }}>
+              Back to login
+            </button>
+          )}
+        </div>
+
+        {(mode === 'register' || mode === 'forgot') && (
+          <p
+            style={{
+              fontSize: 12,
+              color: '#64748b',
+              marginTop: 16,
+            }}
+          >
+            During local development, open the verification or password
+            reset link printed in the Django backend terminal.
+          </p>
+        )}
+      </section>
+    </main>
+  )
+}
