@@ -95,7 +95,6 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 # --------------------------------------------------
 # DATABASE
-# SQLite locally; PostgreSQL when DATABASE_URL is set.
 # --------------------------------------------------
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
@@ -185,16 +184,22 @@ CSRF_TRUSTED_ORIGINS = [
     if origin.strip()
 ]
 
+FRONTEND_URL = os.environ.get(
+    "FRONTEND_URL",
+    "http://localhost:5173" if DEBUG else "",
+).strip().rstrip("/")
+
 # --------------------------------------------------
 # EMAIL
-# Console email locally; SMTP can be configured later.
 # --------------------------------------------------
 
 if os.environ.get("EMAIL_HOST"):
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
     EMAIL_HOST = os.environ.get("EMAIL_HOST")
     EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
-    EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True").lower() == "true"
+    EMAIL_USE_TLS = (
+        os.environ.get("EMAIL_USE_TLS", "True").lower() == "true"
+    )
     EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
     EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 else:
@@ -206,9 +211,7 @@ DEFAULT_FROM_EMAIL = os.environ.get(
 )
 
 # --------------------------------------------------
-# MEDIA / UPLOADED DOCUMENTS
-# Local storage for development.
-# Production needs persistent external storage.
+# MEDIA
 # --------------------------------------------------
 
 MEDIA_URL = "/media/"
@@ -225,7 +228,79 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
-FRONTEND_URL = os.environ.get(
-    "FRONTEND_URL",
-    "http://localhost:5173" if DEBUG else "",
-).strip().rstrip("/")
+
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+
+# --------------------------------------------------
+# CACHE / REDIS
+# --------------------------------------------------
+
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": REDIS_URL,
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+            },
+            "KEY_PREFIX": "workguard",
+            "TIMEOUT": 300,
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "workguard-local-cache",
+        }
+    }
+
+# --------------------------------------------------
+# DJANGO REST FRAMEWORK
+# --------------------------------------------------
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.TokenAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "60/minute",
+        "user": "300/minute",
+    },
+}
+
+# --------------------------------------------------
+# SENTRY ERROR TRACKING
+# --------------------------------------------------
+
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip()
+
+if SENTRY_DSN:
+    import sentry_sdk
+    from sentry_sdk.integrations.django import DjangoIntegration
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        integrations=[DjangoIntegration()],
+        traces_sample_rate=0.1,
+        send_default_pii=False,
+        environment="production" if not DEBUG else "development",
+    )
+
+# --------------------------------------------------
+# ANALYTICS
+# --------------------------------------------------
+
+ANALYTICS_ENABLED = (
+    os.environ.get("ANALYTICS_ENABLED", "False").lower() == "true"
+)

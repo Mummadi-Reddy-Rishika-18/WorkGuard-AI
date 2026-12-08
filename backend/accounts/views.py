@@ -1,151 +1,483 @@
+
 import json
+import logging
+
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core import signing
+from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.core.signing import BadSignature, SignatureExpired
+from django.db import IntegrityError, transaction
 from django.http import JsonResponse
-from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
+
 from rest_framework.authtoken.models import Token
+
 from .models import AccountProfile, Company
 
-User = get_user_model()
-SALT = 'workguard-account-action'
 
-def payload(request):
+logger = logging.getLogger(__name__)
+
+User = get_user_model()
+
+SALT = "workguard-account-action"
+RESET_SALT = SALT + "-reset"
+
+
+def read_payload(request):
+    """Safely read JSON request data."""
     try:
-        return json.loads(request.body or '{}')
-    except json.JSONDecodeError:
+        data = json.loads(request.body or "{}")
+        if not isinstance(data, dict):
+            return None
+        return data
+    except (json.JSONDecodeError, UnicodeDecodeError):
         return None
 
-def action_link(request, action, uid, token):
-    origin = request.headers.get('Origin', 'http://localhost:5173').rstrip('/')
-    return f'{origin}/?auth_action={action}&uid={uid}&token={token}'
+
+def frontend_url():
+    """Use the configured frontend URL instead of trusting the request Origin."""
+    return getattr(
+        settings,
+        "FRONTEND_URL",
+        "http://localhost:5173",
+    ).rstrip("/")
+
+
+def action_link(action, uid, token):
+    return (
+        f"{frontend_url()}/?auth_action={action}"
+        f"&uid={uid}&token={token}"
+    )
+
+
+def get_uid(user):
+    return urlsafe_base64_encode(force_bytes(user.pk))
+
+
+def send_action_email(subject, message, email):
+    return send_mail(
+        subject,
+        message,
+        settings.DEFAULT_FROM_EMAIL,
+        [email],
+        fail_silently=False,
+    )
+
 
 @csrf_exempt
 @require_POST
 def register(request):
-    data = payload(request)
+    data = read_payload(request)
+
     if data is None:
-        return JsonResponse({'detail': 'Invalid JSON.'}, status=400)
-    email = str(data.get('email', '')).strip().lower()
-    password = str(data.get('password', ''))
-    if not email or '@' not in email:
-        return JsonResponse({'detail': 'Enter a valid email address.'}, status=400)
+        return JsonResponse(
+            {"detail": "Invalid request. Please send valid JSON."},
+            status=400,
+        )
+
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+
+    if not email or "@" not in email:
+        return JsonResponse(
+            {"detail": "Enter a valid email address."},
+            status=400,
+        )
+
+    if len(email) > 254:
+        return JsonResponse(
+            {"detail": "Email address is too long."},
+            status=400,
+        )
+
+    if not password:
+        return JsonResponse(
+            {"detail": "Password is required."},
+            status=400,
+        )
+
     if User.objects.filter(email__iexact=email).exists():
-        return JsonResponse({'detail': 'An account with this email already exists.'}, status=400)
+        return JsonResponse(
+            {"detail": "An account with this email already exists."},
+            status=400,
+        )
+
     try:
         validate_password(password)
-    except Exception as exc:
-        return JsonResponse({'detail': ' '.join(exc.messages)}, status=400)
-    user = User.objects.create_user(username=email, email=email, password=password, is_active=True)
-    AccountProfile.objects.create(user=user, email_verified=False)
-    Company.objects.create(
-        owner=user,
-        name=f"{email.split('@')[0][:120]}'s Workspace",
-    )
-    uid = urlsafe_base64_encode(force_bytes(user.pk))
-    token = signing.dumps({'uid': user.pk, 'email': email}, salt=SALT)
-    link = action_link(request, 'verify', uid, token)
-    send_mail('Verify your WorkGuard AI email', f'Welcome to WorkGuard AI. Verify your email using this link:\n\n{link}', settings.DEFAULT_FROM_EMAIL, [email], fail_silently=False)
-    return JsonResponse({'message': 'Account created. Check your email for the verification link.'}, status=201)
+    except ValidationError as exc:
+        return JsonResponse(
+            {"detail": " ".join(exc.messages)},
+            status=400,
+        )
+
+    try:
+        with transaction.atomic():
+            user = User.objects.create_user(
+                username=email,
+                email=email,
+                password=password,
+            )
+
+            AccountProfile.objects.create(
+                user=user,
+                email_verified=False,
+            )
+
+            Company.objects.create(
+                owner=user,
+                name=f"{email.split('@')[0][:120]}'s Workspace",
+            )
+
+            token = signing.dumps(
+                {
+                    "uid": user.pk,
+                    "email": email,
+                },
+                salt=SALT,
+            )
+
+            uid = get_uid(user)
+            link = action_link("verify", uid, token)
+
+            send_action_email(
+                "Verify your WorkGuard AI email",
+                (
+                    "Welcome to WorkGuard AI!\n\n"
+                    "Please verify your email using this link:\n\n"
+                    f"{link}\n\n"
+                    "This verification link expires in 24 hours."
+                ),
+                email,
+            )
+
+        return JsonResponse(
+            {
+                "message": (
+                    "Account created successfully. "
+                    "Check your email for the verification link."
+                )
+            },
+            status=201,
+        )
+
+    except IntegrityError:
+        return JsonResponse(
+            {"detail": "An account with this email already exists."},
+            status=400,
+        )
+
+    except Exception:
+        logger.exception("WorkGuard registration or verification email failed.")
+
+        return JsonResponse(
+            {
+                "detail": (
+                    "Unable to complete registration or send the "
+                    "verification email. Please try again."
+                )
+            },
+            status=503,
+        )
+
 
 @csrf_exempt
 @require_POST
 def verify_email(request):
-    data = payload(request) or {}
+    data = read_payload(request)
+
+    if data is None:
+        return JsonResponse(
+            {"detail": "Invalid request data."},
+            status=400,
+        )
+
     try:
-        uid = force_str(urlsafe_base64_decode(data.get('uid', '')))
+        uid = force_str(
+            urlsafe_base64_decode(data.get("uid", ""))
+        )
         user_id = int(uid)
-        info = signing.loads(data.get('token', ''), salt=SALT, max_age=60 * 60 * 24)
-        user = User.objects.get(pk=user_id, email=info['email'])
-        if int(info['uid']) != user_id:
-            raise ValueError('Invalid verification token')
-        profile, _ = AccountProfile.objects.get_or_create(user=user)
-        profile.email_verified = True
-        profile.save(update_fields=['email_verified'])
-        return JsonResponse({'message': 'Email verified. You can now log in.'})
-    except (ValueError, TypeError, KeyError, User.DoesNotExist, BadSignature, SignatureExpired):
-        return JsonResponse({'detail': 'Verification link is invalid or expired.'}, status=400)
+
+        info = signing.loads(
+            data.get("token", ""),
+            salt=SALT,
+            max_age=60 * 60 * 24,
+        )
+
+        if int(info["uid"]) != user_id:
+            raise ValueError("Invalid verification token.")
+
+        user = User.objects.get(
+            pk=user_id,
+            email=info["email"],
+        )
+
+        profile, _ = AccountProfile.objects.get_or_create(
+            user=user
+        )
+
+        if not profile.email_verified:
+            profile.email_verified = True
+            profile.save(update_fields=["email_verified"])
+
+        return JsonResponse(
+            {"message": "Email verified successfully. You can now log in."}
+        )
+
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        User.DoesNotExist,
+        BadSignature,
+        SignatureExpired,
+    ):
+        return JsonResponse(
+            {"detail": "Verification link is invalid or expired."},
+            status=400,
+        )
+
 
 @csrf_exempt
 @require_POST
 def login(request):
-    data = payload(request) or {}
-    email = str(data.get('email', '')).strip().lower()
-    password = str(data.get('password', ''))
+    data = read_payload(request)
 
-    user = authenticate(request, username=email, password=password)
+    if data is None:
+        return JsonResponse(
+            {"detail": "Invalid request data."},
+            status=400,
+        )
+
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+
+    if not email or not password:
+        return JsonResponse(
+            {"detail": "Enter your email and password."},
+            status=400,
+        )
+
+    user = authenticate(
+        request,
+        username=email,
+        password=password,
+    )
 
     if user is None:
         return JsonResponse(
-            {'detail': 'Incorrect email or password.'},
+            {"detail": "Incorrect email or password."},
             status=400,
+        )
+
+    if not user.is_active:
+        return JsonResponse(
+            {"detail": "This account is disabled. Contact support."},
+            status=403,
         )
 
     # Superusers do not require email verification.
     if not user.is_superuser:
-        profile, _ = AccountProfile.objects.get_or_create(user=user)
+        profile, _ = AccountProfile.objects.get_or_create(
+            user=user
+        )
 
         if not profile.email_verified:
             return JsonResponse(
-                {'detail': 'Please verify your email before logging in.'},
+                {
+                    "detail": (
+                        "Please verify your email before logging in. "
+                        "Check your inbox for the verification link."
+                    )
+                },
                 status=403,
             )
 
     token, _ = Token.objects.get_or_create(user=user)
 
-    return JsonResponse({
-        'token': token.key,
-        'user': {
-            'id': user.pk,
-            'email': user.email,
-            'name': user.get_full_name() or user.email,
-        },
-    })
+    return JsonResponse(
+        {
+            "token": token.key,
+            "user": {
+                "id": user.pk,
+                "email": user.email,
+                "name": user.get_full_name() or user.email,
+            },
+        }
+    )
+
+
 @csrf_exempt
 @require_POST
 def logout(request):
-    header = request.headers.get('Authorization', '')
-    if header.startswith('Token '):
-        Token.objects.filter(key=header.split(' ', 1)[1].strip()).delete()
-    return JsonResponse({'message': 'Logged out successfully.'})
+    authorization = request.headers.get("Authorization", "")
+
+    if authorization.startswith("Token "):
+        token_key = authorization.split(" ", 1)[1].strip()
+
+        if token_key:
+            Token.objects.filter(key=token_key).delete()
+
+    return JsonResponse(
+        {"message": "Logged out successfully."}
+    )
+
 
 @csrf_exempt
 @require_POST
 def password_reset_request(request):
-    data = payload(request) or {}
-    email = str(data.get('email', '')).strip().lower()
-    user = User.objects.filter(email__iexact=email, is_active=True).first()
-    # Same response whether the account exists or not, to avoid account enumeration.
+    data = read_payload(request)
+
+    if data is None:
+        return JsonResponse(
+            {"detail": "Invalid request data."},
+            status=400,
+        )
+
+    email = str(data.get("email", "")).strip().lower()
+
+    if not email:
+        return JsonResponse(
+            {"detail": "Enter your email address."},
+            status=400,
+        )
+
+    user = User.objects.filter(
+        email__iexact=email,
+        is_active=True,
+    ).first()
+
+    # Always return the same response to prevent account enumeration.
     if user:
-        uid = urlsafe_base64_encode(force_bytes(user.pk))
-        token = signing.dumps({'uid': user.pk, 'email': user.email}, salt=SALT + '-reset')
-        link = action_link(request, 'reset', uid, token)
-        send_mail('Reset your WorkGuard AI password', f'Reset your password using this link (valid for 1 hour):\n\n{link}', settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
-    return JsonResponse({'message': 'If an account exists for that email, a password reset link has been sent.'})
+        try:
+            uid = get_uid(user)
+
+            token = signing.dumps(
+                {
+                    "uid": user.pk,
+                    "email": user.email,
+                    "password_hash": user.password,
+                },
+                salt=RESET_SALT,
+            )
+
+            link = action_link("reset", uid, token)
+
+            send_action_email(
+                "Reset your WorkGuard AI password",
+                (
+                    "We received a request to reset your password.\n\n"
+                    "Use this link to choose a new password:\n\n"
+                    f"{link}\n\n"
+                    "This link expires in one hour. "
+                    "If you did not request this, ignore this email."
+                ),
+                user.email,
+            )
+
+        except Exception:
+            logger.exception("Password reset email could not be sent.")
+
+    return JsonResponse(
+        {
+            "message": (
+                "If an account exists for that email, "
+                "a password reset link has been sent."
+            )
+        }
+    )
+
 
 @csrf_exempt
 @require_POST
 def password_reset_confirm(request):
-    data = payload(request) or {}
+    data = read_payload(request)
+
+    if data is None:
+        return JsonResponse(
+            {"detail": "Invalid request data."},
+            status=400,
+        )
+
     try:
-        uid = int(force_str(urlsafe_base64_decode(data.get('uid', ''))))
-        info = signing.loads(data.get('token', ''), salt=SALT + '-reset', max_age=60 * 60)
-        user = User.objects.get(pk=uid, email=info['email'], is_active=True)
-        if int(info['uid']) != uid:
-            raise ValueError('Invalid reset token')
-        password = str(data.get('password', ''))
+        uid = int(
+            force_str(
+                urlsafe_base64_decode(data.get("uid", ""))
+            )
+        )
+
+        info = signing.loads(
+            data.get("token", ""),
+            salt=RESET_SALT,
+            max_age=60 * 60,
+        )
+
+        user = User.objects.get(
+            pk=uid,
+            email=info["email"],
+            is_active=True,
+        )
+
+        if int(info["uid"]) != uid:
+            raise ValueError("Invalid reset token.")
+
+        # Makes reset links one-time-use after a successful password change.
+        if info.get("password_hash") != user.password:
+            raise ValueError("This reset link has already been used.")
+
+        password = str(data.get("password", ""))
+
+        if not password:
+            return JsonResponse(
+                {"detail": "Enter your new password."},
+                status=400,
+            )
+
         validate_password(password, user=user)
+
         user.set_password(password)
-        user.save(update_fields=['password'])
+        user.save(update_fields=["password"])
+
+        # Revoke all existing API tokens.
         Token.objects.filter(user=user).delete()
-        return JsonResponse({'message': 'Password changed. Please log in again.'})
-    except (ValueError, TypeError, KeyError, User.DoesNotExist, BadSignature, SignatureExpired) as exc:
-        return JsonResponse({'detail': 'Reset link is invalid or expired.'}, status=400)
-    except Exception as exc:
-        return JsonResponse({'detail': ' '.join(getattr(exc, 'messages', ['Unable to reset password.']))}, status=400)
+
+        return JsonResponse(
+            {
+                "message": (
+                    "Password changed successfully. "
+                    "Please log in again."
+                )
+            }
+        )
+
+    except ValidationError as exc:
+        return JsonResponse(
+            {"detail": " ".join(exc.messages)},
+            status=400,
+        )
+
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        User.DoesNotExist,
+        BadSignature,
+        SignatureExpired,
+    ):
+        return JsonResponse(
+            {"detail": "Reset link is invalid, expired, or already used."},
+            status=400,
+        )
+
+    except Exception:
+        logger.exception("Unexpected password reset error.")
+
+        return JsonResponse(
+            {"detail": "Unable to reset password. Please try again."},
+            status=500,
+        )
