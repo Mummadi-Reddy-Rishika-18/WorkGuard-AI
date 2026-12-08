@@ -37,3 +37,4 @@ frontend/dist/
 # Environment files
 .DS_Store
 Thumbs.db
+backend/backups/

@@ -12,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 
-DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() == "true"
+DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() == "true"
 
 if not SECRET_KEY:
     raise ValueError("DJANGO_SECRET_KEY environment variable is missing.")
@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "reports",
     "compliance",
     "leave_management",
+    "core",
 ]
 
 # --------------------------------------------------
@@ -224,3 +225,7 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
+FRONTEND_URL = os.environ.get(
+    "FRONTEND_URL",
+    "http://localhost:5173" if DEBUG else "",
+).strip().rstrip("/")

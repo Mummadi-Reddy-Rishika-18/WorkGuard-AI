@@ -1,4 +1,7 @@
 
+import hashlib
+
+from django.core.cache import cache
 from django.http import JsonResponse
 from rest_framework.authtoken.models import Token
 
@@ -7,17 +10,93 @@ from .tenant import set_current_company_id, reset_current_company_id
 
 
 class RequireApiTokenMiddleware:
-    """Authenticate API requests and establish their company data boundary."""
+    """Rate-limit API requests, authenticate users and enforce company isolation."""
 
     PUBLIC_PREFIXES = ("/api/auth/",)
 
+    RATE_LIMIT_WINDOW = 60
+    AUTH_RATE_LIMIT = 10
+    API_RATE_LIMIT = 120
+
     def __init__(self, get_response):
         self.get_response = get_response
+
+    def get_client_ip(self, request):
+        # Use the direct connection IP. Do not trust client-supplied
+        # X-Forwarded-For headers.
+        return request.META.get("REMOTE_ADDR") or "unknown"
+
+    def check_rate_limit(self, request):
+        """Return a 429 response when the request limit is exceeded."""
+
+        is_auth_request = request.path.startswith(self.PUBLIC_PREFIXES)
+
+        limit = (
+            self.AUTH_RATE_LIMIT
+            if is_auth_request
+            else self.API_RATE_LIMIT
+        )
+
+        category = "auth" if is_auth_request else "api"
+        client_ip = self.get_client_ip(request)
+
+        raw_key = f"workguard_rate_{category}_{client_ip}"
+        hashed_key = hashlib.sha256(raw_key.encode()).hexdigest()
+        cache_key = f"wg_rate_{hashed_key}"
+
+        # Start a new 60-second window for the first request.
+        created = cache.add(
+            cache_key,
+            1,
+            timeout=self.RATE_LIMIT_WINDOW,
+        )
+
+        if created:
+            request_count = 1
+        else:
+            try:
+                request_count = cache.incr(cache_key)
+            except ValueError:
+                # The key may have expired between checking and incrementing.
+                cache.add(
+                    cache_key,
+                    1,
+                    timeout=self.RATE_LIMIT_WINDOW,
+                )
+                request_count = 1
+
+        if request_count > limit:
+            return JsonResponse(
+                {
+                    "detail": (
+                        "Too many requests. Please wait a minute "
+                        "before trying again."
+                    ),
+                    "retry_after": self.RATE_LIMIT_WINDOW,
+                },
+                status=429,
+                headers={
+                    "Retry-After": str(self.RATE_LIMIT_WINDOW),
+                },
+            )
+
+        return None
 
     def __call__(self, request):
         if not request.path.startswith("/api/"):
             return self.get_response(request)
 
+        # Do not rate-limit browser CORS preflight requests.
+        if request.method == "OPTIONS":
+            return self.get_response(request)
+
+        # Apply rate limiting to both public and protected API endpoints.
+        rate_limit_response = self.check_rate_limit(request)
+
+        if rate_limit_response is not None:
+            return rate_limit_response
+
+        # Authentication endpoints remain public.
         if request.path.startswith(self.PUBLIC_PREFIXES):
             return self.get_response(request)
 

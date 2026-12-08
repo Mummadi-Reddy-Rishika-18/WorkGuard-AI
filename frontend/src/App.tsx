@@ -142,6 +142,23 @@ type Page =
   | 'AI Workforce Assistant'
   | 'Workflow Builder'
 const API = '/api'
+async function apiFetch(
+  url: RequestInfo | URL,
+  options: RequestInit = {}
+): Promise<Response> {
+  const token = sessionStorage.getItem('workguard_token')
+
+  const headers = new Headers(options.headers)
+
+  if (token) {
+    headers.set('Authorization', `Token ${token}`)
+  }
+
+  return fetch(url, {
+    ...options,
+    headers,
+  })
+}
 
 const initialEmployeeForm = {
   employee_id: '',
@@ -322,7 +339,7 @@ function App() {
         `${API}/leaves/`,
       ]
 
-      const responses = await Promise.all(endpoints.map(url => fetch(url)))
+      const responses = await Promise.all(endpoints.map(url => apiFetch(url)))
 
       for (const response of responses) {
         if (!response.ok) {
@@ -367,7 +384,7 @@ function App() {
     setRiskError('')
 
     try {
-      const response = await fetch(`${API}/reports/risk-detection/`)
+      const response = await apiFetch(`${API}/reports/risk-detection/`)
       const result = await readResponse(response)
 
       if (!response.ok || result.success === false) {
@@ -407,7 +424,7 @@ function App() {
     setAssistantAnswer('')
 
     try {
-      const response = await fetch(`${API}/dashboard/assistant/ask/`, {
+      const response = await apiFetch(`${API}/dashboard/assistant/ask/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question }),
@@ -444,7 +461,7 @@ function App() {
     try {
       const isEditing = editingEmployee !== null
 
-      const response = await fetch(
+      const response = await apiFetch(
         isEditing
           ? `${API}/employees/update/${editingEmployee.id}/`
           : `${API}/employees/create/`,
@@ -499,7 +516,7 @@ function App() {
     )) return
 
     try {
-      const response = await fetch(`${API}/employees/delete/${employee.id}/`, {
+      const response = await apiFetch(`${API}/employees/delete/${employee.id}/`, {
         method: 'DELETE',
       })
 
@@ -533,7 +550,7 @@ function App() {
     setSaving(true)
 
     try {
-      const response = await fetch(`${API}/attendance/create/`, {
+      const response = await apiFetch(`${API}/attendance/create/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -602,7 +619,7 @@ function App() {
     setEditSaving(true)
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `${API}/attendance/update/${editingAttendance.id}/`,
         {
           method: 'POST',
@@ -639,7 +656,7 @@ function App() {
     if (!confirmed) return
 
     try {
-      const response = await fetch(`${API}/attendance/delete/${record.id}/`, {
+      const response = await apiFetch(`${API}/attendance/delete/${record.id}/`, {
         method: 'POST',
       })
 
@@ -680,7 +697,7 @@ async function handleLeaveSubmit(event: FormEvent<HTMLFormElement>) {
   setSaving(true)
 
   try {
-    const response = await fetch(`${API}/leaves/create/`, {
+    const response = await apiFetch(`${API}/leaves/create/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -716,7 +733,7 @@ async function handleLeaveStatus(leave: LeaveRequest, status: string) {
   if (!confirmed) return
 
   try {
-    const response = await fetch(`${API}/leaves/status/${leave.id}/`, {
+    const response = await apiFetch(`${API}/leaves/status/${leave.id}/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
@@ -741,7 +758,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
   }
 
   try {
-    const response = await fetch(`${API}/leaves/delete/${leave.id}/`, {
+    const response = await apiFetch(`${API}/leaves/delete/${leave.id}/`, {
       method: 'DELETE',
     })
 
@@ -779,7 +796,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
         deductions: payrollForm.deductions || '0',
       }
 
-      const response = await fetch(
+      const response = await apiFetch(
         isEditing
           ? `${API}/payroll/update/${editingPayroll.id}/`
           : `${API}/payroll/create/`,
@@ -844,7 +861,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     )) return
 
     try {
-      const response = await fetch(`${API}/payroll/mark-paid/${record.id}/`, {
+      const response = await apiFetch(`${API}/payroll/mark-paid/${record.id}/`, {
         method: 'POST',
       })
 
@@ -867,7 +884,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     )) return
 
     try {
-      const response = await fetch(`${API}/payroll/delete/${record.id}/`, {
+      const response = await apiFetch(`${API}/payroll/delete/${record.id}/`, {
         method: 'DELETE',
       })
 
@@ -884,21 +901,44 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     }
   }
 
+  async function downloadAuthenticatedFile(url: string, filename: string) {
+    try {
+      const response = await apiFetch(url)
+
+      if (!response.ok) {
+        const result = await readResponse(response)
+        throw new Error(
+          result.error || result.detail || `Download failed (HTTP ${response.status}).`
+        )
+      }
+
+      const blob = await response.blob()
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(objectUrl)
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Unable to download the file.')
+    }
+  }
+
   function downloadSalarySlip(record: PayrollRecord) {
-    window.open(
+    void downloadAuthenticatedFile(
       `${API}/payroll/salary-slip/${record.id}/`,
-      '_blank',
-      'noopener,noreferrer'
+      `salary_slip_${record.employee_id}_${record.month}_${record.year}.pdf`
     )
   }
+
   function downloadReport(reportType: string, format: 'pdf' | 'excel') {
-  const link = document.createElement('a')
-  link.href = `${API}/reports/${reportType}/${format}/`
-  link.download = `${reportType}_report.${format === 'pdf' ? 'pdf' : 'xlsx'}`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-}
+    void downloadAuthenticatedFile(
+      `${API}/reports/${reportType}/${format}/`,
+      `${reportType}_report.${format === 'pdf' ? 'pdf' : 'xlsx'}`
+    )
+  }
 
   function downloadAnalyticsExcel() {
     const rows: (string | number)[][] = [
@@ -1033,7 +1073,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
         formData.append('document_file', complianceForm.document_file)
       }
 
-      const response = await fetch(`${API}/compliance/create/`, {
+      const response = await apiFetch(`${API}/compliance/create/`, {
         method: 'POST',
         body: formData,
       })
@@ -1092,7 +1132,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
         formData.append('document_file', editComplianceForm.document_file)
       }
 
-      const response = await fetch(
+      const response = await apiFetch(
         `${API}/compliance/update/${editingDocument.id}/`,
         {
           method: 'POST',
@@ -1121,7 +1161,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     if (!window.confirm('Permanently delete this document?')) return
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `${API}/compliance/delete/${documentId}/`,
         { method: 'DELETE' }
       )

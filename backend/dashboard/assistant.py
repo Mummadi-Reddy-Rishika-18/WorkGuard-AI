@@ -1,7 +1,9 @@
+
 import json
 import re
 import traceback
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.db.models import Sum
 from django.http import JsonResponse
@@ -26,8 +28,7 @@ MINISTRY_URL = (
 EPFO_URL = "https://www.epfindia.gov.in/"
 ESIC_URL = "https://www.esic.gov.in/"
 
-# These are configurable reference values, not a legal eligibility
-# determination. Verify current official notifications before use.
+# Reference values only. Verify current official notifications.
 EPF_WAGE_CEILING = 25000
 ESI_WAGE_CEILING = 21000
 ESI_DISABILITY_WAGE_CEILING = 25000
@@ -39,6 +40,7 @@ ESI_EMPLOYER_RATE = 3.25
 
 MAX_QUESTION_LENGTH = 500
 MAX_EMPLOYEE_RECORDS = 12
+MAX_COMPARISON_EMPLOYEES = 5
 
 
 # ==========================================================
@@ -46,21 +48,23 @@ MAX_EMPLOYEE_RECORDS = 12
 # ==========================================================
 
 def normalize_text(value):
-    """Convert text into a consistent form for rule-based matching."""
     value = str(value or "").lower()
     value = re.sub(r"[^a-z0-9\s]", " ", value)
     return " ".join(value.split())
 
 
 def contains_any(text, phrases):
-    """Return True when at least one phrase occurs in text."""
     return any(phrase in text for phrase in phrases)
+
+
+def has_word(text, word):
+    return bool(re.search(r"\b" + re.escape(word) + r"\b", text))
 
 
 def format_money(amount):
     try:
-        return f"₹{float(amount or 0):,.2f}"
-    except (TypeError, ValueError):
+        return f"₹{Decimal(str(amount or 0)):,.2f}"
+    except (InvalidOperation, TypeError, ValueError):
         return "₹0.00"
 
 
@@ -76,16 +80,16 @@ def get_today():
     return timezone.localdate()
 
 
-def section(title, content):
-    return f"{title}\n\n{content}"
-
-
 def get_active_employees():
     return Employee.objects.filter(status__iexact="Active")
 
 
 def get_employee_queryset():
     return Employee.objects.all().order_by("full_name")
+
+
+def get_employee_name(employee):
+    return employee.full_name or "Unnamed employee"
 
 
 def get_employee_list(queryset):
@@ -103,21 +107,29 @@ def get_employee_list(queryset):
 
 def get_employee_from_question(question):
     """
-    Find an employee by full name, employee ID, or a unique name part.
-    Exact full-name and ID matches are preferred.
+    Return an employee only when the match is unambiguous.
+    Prefer full-name and employee-ID matches.
     """
     normalized = normalize_text(question)
     employees = list(get_employee_queryset())
+
+    exact_matches = []
 
     for employee in employees:
         full_name = normalize_text(employee.full_name)
         employee_id = normalize_text(employee.employee_id)
 
-        if full_name and full_name in normalized:
-            return employee
+        if (
+            (full_name and full_name in normalized)
+            or (employee_id and employee_id in normalized)
+        ):
+            exact_matches.append(employee)
 
-        if employee_id and employee_id in normalized:
-            return employee
+    if len(exact_matches) == 1:
+        return exact_matches[0]
+
+    if len(exact_matches) > 1:
+        return None
 
     ignored = {
         "show", "give", "tell", "what", "where", "when", "who",
@@ -130,6 +142,7 @@ def get_employee_from_question(question):
         "me", "today", "month", "record", "records", "department",
         "designation", "profile", "report", "summary", "overview",
         "risk", "review", "required", "company", "workforce",
+        "compare", "comparison", "between", "with", "against",
     }
 
     matches = []
@@ -138,17 +151,14 @@ def get_employee_from_question(question):
         name_parts = normalize_text(employee.full_name).split()
 
         if any(
-            len(part) >= 3 and part not in ignored and part in normalized
+            len(part) >= 3
+            and part not in ignored
+            and part in normalized
             for part in name_parts
         ):
             matches.append(employee)
 
-    # Do not guess if a first/last name matches multiple employees.
     return matches[0] if len(matches) == 1 else None
-
-
-def get_employee_name(employee):
-    return employee.full_name or "Unnamed employee"
 
 
 # ==========================================================
@@ -157,9 +167,8 @@ def get_employee_name(employee):
 
 def get_document_status(document):
     """
-    Calculate a review status from issue and expiry dates.
-
-    This is a record-management status, not a legal determination.
+    Calculate a document record-management status.
+    This is not a legal compliance determination.
     """
     today = get_today()
     issue_date = document.issue_date
@@ -284,14 +293,16 @@ def is_compliance_question(question):
 
 
 def get_requested_document_status(question):
-    """Detect a specific document status without matching generic words."""
     question = normalize_text(question)
 
-    # More specific terms must be checked before shorter terms.
-    if contains_any(question, ["review required", "requiring review", "needs review"]):
+    if contains_any(question, [
+        "review required", "requiring review", "needs review",
+    ]):
         return "Review Required"
 
-    if contains_any(question, ["expiring soon", "expiring", "expires soon"]):
+    if contains_any(question, [
+        "expiring soon", "expiring", "expires soon",
+    ]):
         return "Expiring Soon"
 
     if contains_any(question, ["expired", "overdue"]):
@@ -427,6 +438,7 @@ def answer_compliance_risk():
     for document in documents:
         status = get_document_status(document)
         risk = get_risk_level(status)
+
         groups[risk].append(
             f"• {document.employee.full_name} — "
             f"{document.document_name or document.document_type} "
@@ -569,12 +581,12 @@ def answer_epf_guidance():
     return (
         "EPF COMPLIANCE REVIEW\n\n"
         "1. ESTABLISHMENT COVERAGE\n"
-        "Check the applicable establishment coverage provisions, "
+        "Check applicable establishment coverage provisions, "
         "employee count, coverage history and notifications.\n\n"
         "2. WAGE CEILING REFERENCE\n"
         f"Configured reference value: {format_money(EPF_WAGE_CEILING)} "
         "per month. Verify the current official notification and "
-        "the applicable statutory wage definition.\n\n"
+        "applicable statutory wage definition.\n\n"
         "3. EMPLOYEE ELIGIBILITY\n"
         "Check statutory wages, previous EPF membership, joining "
         "details and applicable membership rules. Do not determine "
@@ -602,13 +614,13 @@ def answer_esi_guidance():
         "ESI COMPLIANCE REVIEW\n\n"
         "1. ESTABLISHMENT COVERAGE\n"
         "Check whether the establishment and its location are "
-        "covered or notified under the applicable ESI provisions.\n\n"
+        "covered or notified under applicable ESI provisions.\n\n"
         "2. WAGE CEILING REFERENCES\n"
         f"Configured standard reference: {format_money(ESI_WAGE_CEILING)} "
         "per month.\n"
         f"Configured disability-related reference: "
         f"{format_money(ESI_DISABILITY_WAGE_CEILING)} per month. "
-        "Verify current notifications and the employee category.\n\n"
+        "Verify current notifications and employee category.\n\n"
         "3. EMPLOYEE ELIGIBILITY\n"
         "Check statutory wages, employee category and establishment "
         "coverage. Applicable continuation rules must also be checked.\n\n"
@@ -645,10 +657,9 @@ def answer_epf_esi_comparison():
         f"{format_percentage(ESI_EMPLOYEE_RATE)}\n"
         f"Common employer rate reference: "
         f"{format_percentage(ESI_EMPLOYER_RATE)}\n\n"
-        "IMPORTANT\n"
         "These are configured reference values, not an automatic "
         "eligibility or contribution calculation. Check current "
-        "official notifications and the employee's circumstances.\n\n"
+        "official notifications and each employee's circumstances.\n\n"
         f"EPFO: {EPFO_URL}\n"
         f"ESIC: {ESIC_URL}\n"
         f"Ministry: {MINISTRY_URL}"
@@ -834,13 +845,6 @@ def answer_employee_question(employee, question):
         "payment", "paid", "pay", "deduction",
     ]):
         return answer_employee_payroll(employee, normalized)
-
-    if contains_any(normalized, [
-        "profile", "details", "information", "designation",
-        "department", "joining", "email", "phone", "who is",
-        "employee id",
-    ]):
-        return answer_employee_profile(employee)
 
     return answer_employee_profile(employee)
 
@@ -1060,6 +1064,43 @@ def answer_attendance_question(question):
     )
 
 
+def answer_poor_attendance():
+    employees = list(get_employee_queryset())
+    results = []
+
+    for employee in employees:
+        records = Attendance.objects.filter(employee=employee)
+        total = records.count()
+
+        if total < 3:
+            continue
+
+        present = records.filter(status__iexact="Present").count()
+        absent = records.filter(status__iexact="Absent").count()
+        rate = (present / total) * 100
+
+        if rate < 75:
+            results.append(
+                f"• {employee.full_name} ({employee.employee_id})\n"
+                f"  Attendance: {rate:.1f}%\n"
+                f"  Present: {present} | Absent: {absent} | Total: {total}"
+            )
+
+    if not results:
+        return (
+            "ATTENDANCE REVIEW\n\n"
+            "No employees with at least three attendance records "
+            "have an attendance rate below 75%."
+        )
+
+    return (
+        "EMPLOYEES WITH LOW RECORDED ATTENDANCE\n\n"
+        + "\n\n".join(results)
+        + "\n\nReview threshold: below 75%, with at least three "
+        "recorded attendance entries. This is an internal indicator."
+    )
+
+
 # ==========================================================
 # PAYROLL ANALYSIS
 # ==========================================================
@@ -1082,6 +1123,7 @@ def answer_payroll_question(question):
         "who has pending", "list pending", "show pending",
         "pending employees", "which payroll is pending",
         "pending payroll details", "pending payroll records",
+        "employees with pending payroll",
     ]):
         records = pending.select_related("employee").order_by(
             "employee__full_name", "-year", "-month"
@@ -1138,6 +1180,364 @@ def answer_payroll_question(question):
     )
 
 
+def answer_payroll_anomalies():
+    records = list(
+        Payroll.objects.select_related("employee").all().order_by(
+            "employee__full_name", "year", "month", "id"
+        )
+    )
+
+    if not records:
+        return "PAYROLL ANOMALY DETECTION\n\nNo payroll records are available."
+
+    issues = []
+    grouped = {}
+
+    for record in records:
+        key = (record.employee_id, record.month, record.year)
+        grouped.setdefault(key, []).append(record)
+
+        basic = Decimal(str(record.basic_salary or 0))
+        allowances = Decimal(str(record.allowances or 0))
+        deductions = Decimal(str(record.deductions or 0))
+        net = Decimal(str(record.net_salary or 0))
+
+        expected_net = basic + allowances - deductions
+
+        if basic < 0 or allowances < 0 or deductions < 0 or net < 0:
+            issues.append(
+                f"• Negative amount detected: "
+                f"{record.employee.full_name}, "
+                f"{record.month}/{record.year}"
+            )
+
+        if abs(net - expected_net) > Decimal("0.01"):
+            issues.append(
+                f"• Net salary calculation mismatch: "
+                f"{record.employee.full_name}, "
+                f"{record.month}/{record.year}\n"
+                f"  Recorded: {format_money(net)}\n"
+                f"  Expected: {format_money(expected_net)}"
+            )
+
+        if record.month < 1 or record.month > 12:
+            issues.append(
+                f"• Invalid payroll month: "
+                f"{record.employee.full_name}, month {record.month}"
+            )
+
+        if record.year < 2000 or record.year > get_today().year + 1:
+            issues.append(
+                f"• Unusual payroll year: "
+                f"{record.employee.full_name}, year {record.year}"
+            )
+
+        employee_salary = Decimal(
+            str(record.employee.monthly_salary or 0)
+        )
+
+        if employee_salary > 0 and net > employee_salary * 2:
+            issues.append(
+                f"• Net salary is more than twice the employee's "
+                f"monthly salary: {record.employee.full_name}, "
+                f"{record.month}/{record.year}\n"
+                f"  Payroll net: {format_money(net)}\n"
+                f"  Employee monthly salary: "
+                f"{format_money(employee_salary)}"
+            )
+
+    for key, matching_records in grouped.items():
+        if len(matching_records) > 1:
+            employee = matching_records[0].employee
+
+            issues.append(
+                f"• Duplicate payroll period: {employee.full_name}, "
+                f"{key[1]}/{key[2]} — {len(matching_records)} records"
+            )
+
+    if not issues:
+        return (
+            "PAYROLL ANOMALY DETECTION\n\n"
+            f"Records Checked: {len(records)}\n"
+            "No anomalies were detected by the configured checks.\n\n"
+            "This does not guarantee that every payroll record is correct."
+        )
+
+    return (
+        "PAYROLL ANOMALY DETECTION\n\n"
+        f"Records Checked: {len(records)}\n"
+        f"Potential Issues Found: {len(issues)}\n\n"
+        + "\n\n".join(issues)
+        + "\n\nThese are automated review flags, not proof of fraud "
+        "or wrongdoing. Verify each item against source payroll records."
+    )
+
+
+def answer_pending_payroll_by_employee():
+    records = (
+        Payroll.objects
+        .filter(status__iexact="Pending")
+        .select_related("employee")
+        .order_by("employee__full_name", "-year", "-month")
+    )
+
+    if not records.exists():
+        return "PENDING PAYROLL\n\nThere are no pending payroll records."
+
+    employee_totals = {}
+
+    for record in records:
+        employee_id = record.employee_id
+        employee_totals.setdefault(
+            employee_id,
+            {"name": record.employee.full_name, "amount": Decimal("0")}
+        )
+        employee_totals[employee_id]["amount"] += Decimal(
+            str(record.net_salary or 0)
+        )
+
+    lines = [
+        f"• {item['name']}: {format_money(item['amount'])}"
+        for item in employee_totals.values()
+    ]
+
+    total_amount = records.aggregate(
+        total=Sum("net_salary")
+    )["total"] or 0
+
+    return (
+        "EMPLOYEES WITH PENDING PAYROLL\n\n"
+        f"Pending Records: {records.count()}\n"
+        f"Total Pending Amount: {format_money(total_amount)}\n\n"
+        + "\n".join(lines)
+    )
+
+
+# ==========================================================
+# EMPLOYEE COMPARISON
+# ==========================================================
+
+def find_employees_in_question(question):
+    normalized = normalize_text(question)
+    employees = list(get_employee_queryset())
+    matches = []
+
+    for employee in employees:
+        full_name = normalize_text(employee.full_name)
+        employee_id = normalize_text(employee.employee_id)
+
+        if (
+            (full_name and full_name in normalized)
+            or (employee_id and employee_id in normalized)
+        ):
+            matches.append(employee)
+
+    if matches:
+        return list({
+            employee.id: employee for employee in matches
+        }.values())
+
+    ignored = {
+        "compare", "comparison", "employee", "employees",
+        "salary", "attendance", "payroll", "profile", "details",
+        "department", "status", "show", "tell", "give", "between",
+        "and", "with", "for", "the", "who", "which", "what",
+        "their", "his", "her", "please", "against",
+    }
+
+    for employee in employees:
+        parts = normalize_text(employee.full_name).split()
+
+        if any(
+            len(part) >= 3
+            and part not in ignored
+            and part in normalized
+            for part in parts
+        ):
+            matches.append(employee)
+
+    return list({
+        employee.id: employee for employee in matches
+    }.values())
+
+
+def answer_employee_comparison(question):
+    employees = find_employees_in_question(question)
+
+    if len(employees) < 2:
+        return (
+            "EMPLOYEE COMPARISON\n\n"
+            "Please mention at least two employee names or IDs.\n\n"
+            "Example: Compare Rahul Sharma and Priya Nair."
+        )
+
+    if len(employees) > MAX_COMPARISON_EMPLOYEES:
+        return (
+            f"Please compare no more than "
+            f"{MAX_COMPARISON_EMPLOYEES} employees at a time."
+        )
+
+    lines = ["EMPLOYEE COMPARISON", ""]
+
+    for employee in employees:
+        records = Attendance.objects.filter(employee=employee)
+        total = records.count()
+        present = records.filter(status__iexact="Present").count()
+        absent = records.filter(status__iexact="Absent").count()
+
+        attendance_rate = (
+            (present / total) * 100 if total else None
+        )
+
+        pending_count = Payroll.objects.filter(
+            employee=employee,
+            status__iexact="Pending",
+        ).count()
+
+        lines.extend([
+            f"{employee.full_name} ({employee.employee_id})",
+            f"Department: {employee.department or 'Not specified'}",
+            f"Designation: {employee.designation or 'Not specified'}",
+            f"Status: {employee.status}",
+            f"Monthly Salary: {format_money(employee.monthly_salary)}",
+            f"Attendance Records: {total}",
+            f"Present: {present}",
+            f"Absent: {absent}",
+            (
+                f"Attendance Rate: {attendance_rate:.1f}%"
+                if attendance_rate is not None
+                else "Attendance Rate: Not available"
+            ),
+            f"Pending Payroll Records: {pending_count}",
+            "",
+            "------------------------------",
+            "",
+        ])
+
+    lines.append(
+        "Comparison uses currently available database records. "
+        "Attendance percentages are based only on recorded attendance."
+    )
+
+    return "\n".join(lines)
+
+
+# ==========================================================
+# COMPLIANCE RISK SCORING
+# ==========================================================
+
+def calculate_document_risk_score(document):
+    """
+    Transparent internal document-review score.
+    Not a legal compliance determination.
+    """
+    today = get_today()
+    score = 0
+    reasons = []
+
+    issue_date = document.issue_date
+    expiry_date = document.expiry_date
+    status = get_document_status(document)
+
+    if status == "Expired":
+        score += 70
+        reasons.append("Document has expired")
+    elif status == "Expiring Soon":
+        score += 30
+        reasons.append("Document is approaching expiry")
+    elif status == "Review Required":
+        score += 45
+        reasons.append("Document dates require verification")
+    elif status == "Pending":
+        score += 15
+        reasons.append("Expiry date is missing")
+
+    if issue_date and issue_date > today:
+        score += 25
+        reasons.append("Issue date is in the future")
+
+    if issue_date and expiry_date and expiry_date < issue_date:
+        score += 25
+        reasons.append("Expiry date is earlier than issue date")
+
+    if not issue_date:
+        score += 10
+        reasons.append("Issue date is missing")
+
+    if not expiry_date:
+        score += 10
+        reasons.append("Expiry date is missing")
+
+    score = min(score, 100)
+
+    if score >= 60:
+        level = "High"
+    elif score >= 30:
+        level = "Medium"
+    else:
+        level = "Low"
+
+    return score, level, reasons
+
+
+def answer_compliance_risk_scores():
+    documents = list(get_compliance_documents())
+
+    if not documents:
+        return (
+            "COMPLIANCE RISK SCORING\n\n"
+            "No compliance documents are available."
+        )
+
+    scored_documents = []
+    counts = {"High": 0, "Medium": 0, "Low": 0}
+
+    for document in documents:
+        score, level, reasons = calculate_document_risk_score(document)
+        counts[level] += 1
+        scored_documents.append((score, level, document, reasons))
+
+    scored_documents.sort(key=lambda item: item[0], reverse=True)
+
+    lines = [
+        "COMPLIANCE RISK SCORING",
+        "",
+        f"Documents Assessed: {len(documents)}",
+        f"High Risk: {counts['High']}",
+        f"Medium Risk: {counts['Medium']}",
+        f"Low Risk: {counts['Low']}",
+        "",
+        "DOCUMENT RISK DETAILS",
+        "",
+    ]
+
+    for score, level, document, reasons in scored_documents:
+        lines.extend([
+            f"{document.employee.full_name} — "
+            f"{document.document_name or document.document_type}",
+            f"Risk Score: {score}/100",
+            f"Risk Level: {level}",
+            f"Calculated Status: {get_document_status(document)}",
+            (
+                "Reasons: " + "; ".join(reasons)
+                if reasons else "Reasons: No major date-related flags"
+            ),
+            "",
+        ])
+
+    lines.extend([
+        "SCORING GUIDE",
+        "0–29: Low Risk",
+        "30–59: Medium Risk",
+        "60–100: High Risk",
+        "",
+        "This is an internal record-review score, not a legal finding. "
+        "Check original documents before taking action.",
+    ])
+
+    return "\n".join(lines)
+
+
 # ==========================================================
 # COMPANY SUMMARY
 # ==========================================================
@@ -1172,6 +1572,127 @@ def answer_company_summary():
         f"Medium Risk: {compliance['Medium']}\n"
         f"Low Risk: {compliance['Low']}"
     )
+
+
+# ==========================================================
+# HR ACTION PRIORITY
+# ==========================================================
+
+def answer_hr_action_priority():
+    actions = []
+
+    # Compliance review
+    for document in get_compliance_documents():
+        status = get_document_status(document)
+        name = (
+            document.document_name
+            or document.document_type
+            or "Unnamed document"
+        )
+
+        if status == "Expired":
+            actions.append({
+                "priority": 1,
+                "category": "COMPLIANCE",
+                "employee": document.employee.full_name,
+                "action": f"Review expired document: {name}",
+            })
+
+        elif status == "Review Required":
+            actions.append({
+                "priority": 1,
+                "category": "COMPLIANCE",
+                "employee": document.employee.full_name,
+                "action": f"Verify document dates: {name}",
+            })
+
+        elif status == "Expiring Soon":
+            actions.append({
+                "priority": 2,
+                "category": "COMPLIANCE",
+                "employee": document.employee.full_name,
+                "action": f"Prepare document renewal: {name}",
+            })
+
+    # Pending payroll
+    pending_payroll = (
+        Payroll.objects
+        .filter(status__iexact="Pending")
+        .select_related("employee")
+    )
+
+    for record in pending_payroll:
+        actions.append({
+            "priority": 2,
+            "category": "PAYROLL",
+            "employee": record.employee.full_name,
+            "action": (
+                f"Review pending payroll for "
+                f"{record.month}/{record.year} "
+                f"({format_money(record.net_salary)})"
+            ),
+        })
+
+    # Recorded attendance review
+    for employee in get_active_employees():
+        records = Attendance.objects.filter(employee=employee)
+        total = records.count()
+
+        if total >= 3:
+            absent = records.filter(status__iexact="Absent").count()
+            absence_rate = (absent / total) * 100
+
+            if absence_rate >= 25:
+                actions.append({
+                    "priority": 2,
+                    "category": "ATTENDANCE",
+                    "employee": employee.full_name,
+                    "action": (
+                        f"Review recorded absences: {absent} out of "
+                        f"{total} attendance entries "
+                        f"({absence_rate:.1f}% absent)"
+                    ),
+                })
+
+    actions.sort(
+        key=lambda item: (
+            item["priority"],
+            item["category"],
+            item["employee"],
+        )
+    )
+
+    if not actions:
+        return (
+            "HR ACTION PRIORITY\n\n"
+            "No urgent HR actions were identified from the "
+            "available records."
+        )
+
+    response = [
+        "HR ACTION PRIORITY",
+        "",
+        f"Total Actions: {len(actions)}",
+        "",
+    ]
+
+    for index, item in enumerate(actions, start=1):
+        priority_label = (
+            "URGENT" if item["priority"] == 1 else "REVIEW"
+        )
+
+        response.append(
+            f"{index}. [{priority_label}] {item['category']}\n"
+            f"Employee: {item['employee']}\n"
+            f"Action: {item['action']}\n"
+        )
+
+    response.append(
+        "NOTE: These are internal record-review recommendations. "
+        "Verify original records before taking action."
+    )
+
+    return "\n".join(response)
 
 
 # ==========================================================
@@ -1217,6 +1738,21 @@ def is_company_employee_list_question(question):
     ])
 
 
+def is_comparison_question(question):
+    return contains_any(question, [
+        "compare", "comparison", "difference between employees",
+        "compare employees", "compare employee",
+    ])
+
+
+def is_hr_priority_question(question):
+    return contains_any(question, [
+        "hr action priority", "priority actions", "action priority",
+        "what should hr do", "what actions are needed",
+        "hr action list", "pending hr actions",
+    ])
+
+
 # ==========================================================
 # MAIN QUESTION HANDLER
 # ==========================================================
@@ -1228,7 +1764,11 @@ def answer_question(question):
     if not normalized:
         return "Please enter a question."
 
-    # 1. General labour-code overview and statutory guidance.
+    # HR action priorities
+    if is_hr_priority_question(normalized):
+        return answer_hr_action_priority()
+
+    # Labour law overview
     if contains_any(normalized, [
         "what is labour compliance", "what is labor compliance",
         "explain labour compliance", "explain labor compliance",
@@ -1237,12 +1777,17 @@ def answer_question(question):
     ]):
         return answer_labour_compliance_basics()
 
-    has_epf = contains_any(normalized, [
-        "epf", "provident fund", "pf", "epfo",
-    ])
-    has_esi = contains_any(normalized, [
-        "esi", "esic", "employee state insurance",
-    ])
+    # EPF and ESI
+    has_epf = (
+        contains_any(normalized, ["provident fund", "epfo"])
+        or has_word(normalized, "epf")
+        or has_word(normalized, "pf")
+    )
+
+    has_esi = (
+        contains_any(normalized, ["esic", "employee state insurance"])
+        or has_word(normalized, "esi")
+    )
 
     if has_epf and has_esi:
         return answer_epf_esi_comparison()
@@ -1256,20 +1801,50 @@ def answer_question(question):
     if is_labour_law_question(normalized):
         return answer_indian_compliance_topics(normalized)
 
-    # 2. Company-wide insights and summaries.
+    # Employee comparison before single employee matching
+    if is_comparison_question(normalized):
+        return answer_employee_comparison(normalized)
+
+    # Payroll anomaly detection
+    if contains_any(normalized, [
+        "payroll anomaly", "payroll anomalies",
+        "payroll error", "payroll errors",
+        "detect payroll", "check payroll errors",
+        "suspicious payroll", "incorrect payroll",
+        "payroll irregularities",
+    ]):
+        return answer_payroll_anomalies()
+
+    # Compliance risk scores
+    if contains_any(normalized, [
+        "risk score", "risk scores", "score documents",
+        "compliance scoring", "compliance score",
+        "score compliance", "document risk score",
+    ]):
+        return answer_compliance_risk_scores()
+
+    # Low attendance
+    if contains_any(normalized, [
+        "poor attendance", "low attendance",
+        "bad attendance", "attendance below",
+        "attendance percentage", "lowest attendance",
+    ]):
+        return answer_poor_attendance()
+
+    # HR insights and company summary
     if is_hr_insights_question(normalized):
         return answer_hr_insights()
 
     if is_company_summary_question(normalized):
         return answer_company_summary()
 
-    # 3. Employee-specific requests take priority over generic lists.
+    # Employee-specific questions
     employee = get_employee_from_question(normalized)
 
     if employee:
         return answer_employee_question(employee, normalized)
 
-    # 4. Compliance risk, reminders and date-review requests.
+    # Compliance risk and reminders
     if contains_any(normalized, [
         "risk level", "risk assessment", "high risk",
         "medium risk", "low risk", "compliance risk",
@@ -1290,8 +1865,9 @@ def answer_question(question):
         return answer_review_records()
 
     if contains_any(normalized, [
-        "what should i do", "how to renew", "how to handle expired",
-        "how to fix", "recommended steps", "next steps",
+        "what should i do", "how to renew",
+        "how to handle expired", "how to fix",
+        "recommended steps", "next steps",
         "what do i do", "how should i handle",
     ]):
         return answer_compliance_action_question()
@@ -1299,7 +1875,7 @@ def answer_question(question):
     if is_compliance_question(normalized):
         return answer_compliance_question(normalized)
 
-    # 5. Workforce statistics and salary analysis.
+    # Salary analysis
     if contains_any(normalized, [
         "highest salary", "highest paid", "highest earning",
         "most salary", "maximum salary", "top salary",
@@ -1313,10 +1889,22 @@ def answer_question(question):
     ]):
         return answer_total_salary_expense()
 
+    # Employee lists and counts
     if is_company_employee_list_question(normalized):
         return answer_employee_statistics(normalized)
 
-    # 6. Company-wide attendance and payroll questions.
+    # Pending payroll employee summary
+    if contains_any(normalized, [
+        "which employees have pending payroll",
+        "employees with pending payroll",
+        "who has pending payroll",
+        "list pending payroll",
+        "show pending payroll",
+        "pending payroll employees",
+    ]):
+        return answer_pending_payroll_by_employee()
+
+    # Attendance and payroll
     if contains_any(normalized, [
         "attendance", "absent", "present", "who missed",
     ]):
@@ -1332,45 +1920,46 @@ def answer_question(question):
     ]):
         return answer_employee_statistics(normalized)
 
-    # 7. Friendly help and examples.
+    # Default help response
     return (
         "HELLO! I'M WORKGUARD AI\n\n"
         "I can answer questions using employee, attendance, payroll "
         "and compliance records stored in your WorkGuard AI database. "
         "I also provide programmed HR insights and general labour "
         "compliance guidance.\n\n"
-        "EMPLOYEES\n"
-        "• Show all employees.\n"
-        "• How many employees are active?\n"
+        "EMPLOYEE MANAGEMENT\n"
         "• Show Rahul Sharma's profile.\n"
-        "• Who has the highest salary?\n\n"
+        "• Compare Rahul Sharma and Priya Nair.\n"
+        "• Who has the highest salary?\n"
+        "• Show all active employees.\n\n"
         "ATTENDANCE\n"
         "• Who was absent today?\n"
-        "• Who is present today?\n"
+        "• Show employees with poor attendance.\n"
         "• Show Rahul Sharma's attendance.\n\n"
         "PAYROLL\n"
-        "• Give me the payroll overview.\n"
         "• Who has pending payroll?\n"
-        "• Show Rahul Sharma's salary details.\n"
+        "• Show Rahul Sharma's payroll history.\n"
+        "• Detect payroll anomalies.\n"
         "• What is the monthly salary expense?\n\n"
         "COMPLIANCE\n"
-        "• Show all expired documents.\n"
+        "• Show expired documents.\n"
         "• Which documents are expiring soon?\n"
-        "• Show records requiring review.\n"
         "• Give me a compliance risk assessment.\n"
-        "• What should I do about expired documents?\n\n"
+        "• Calculate compliance risk scores.\n"
+        "• Show records requiring review.\n\n"
         "HR INSIGHTS\n"
         "• Give me HR insights.\n"
         "• What needs HR attention?\n"
-        "• Give me a company summary.\n\n"
+        "• Give me a company summary.\n"
+        "• Show HR action priorities.\n\n"
         "LABOUR GUIDANCE\n"
         "• Explain Indian labour codes.\n"
         "• Explain EPF requirements.\n"
         "• Explain ESI requirements.\n"
         "• Compare EPF and ESI.\n\n"
-        "Note: Answers are generated by programmed rules and current "
-        "database records. This is not a generative AI model, and "
-        "legal guidance must be verified against current official rules."
+        "Note: Answers use programmed rules and current database "
+        "records. This is not a generative AI model. Legal guidance "
+        "and payroll flags require human verification."
     )
 
 
@@ -1381,6 +1970,14 @@ def answer_question(question):
 @csrf_exempt
 @require_POST
 def assistant_ask(request):
+    """
+    JSON endpoint for the WorkGuard AI assistant.
+
+    IMPORTANT:
+    Keep this endpoint behind the project's existing authentication,
+    rate-limiting and tenant-isolation middleware.
+    """
+
     try:
         if not request.body:
             return JsonResponse({
@@ -1439,740 +2036,7 @@ def assistant_ask(request):
 
         return JsonResponse({
             "success": False,
-            "error": "Something went wrong while processing your question.",
+            "error": (
+                "Something went wrong while processing your question."
+            ),
         }, status=500)
-
-# ==========================================================
-# ADVANCED HR ASSISTANT CAPABILITIES
-# ==========================================================
-
-def find_employees_in_question(question):
-    """Find employees mentioned by full name or employee ID."""
-    normalized = normalize_text(question)
-    employees = list(get_employee_queryset())
-    matches = []
-
-    # Prefer full-name and employee-ID matches.
-    for employee in employees:
-        full_name = normalize_text(employee.full_name)
-        employee_id = normalize_text(employee.employee_id)
-
-        if (
-            (full_name and full_name in normalized)
-            or (employee_id and employee_id in normalized)
-        ):
-            matches.append(employee)
-
-    if matches:
-        return list({employee.id: employee for employee in matches}.values())
-
-    # Fall back to unique name-part matches.
-    ignored = {
-        "compare", "comparison", "employee", "employees",
-        "salary", "attendance", "payroll", "profile", "details",
-        "department", "status", "show", "tell", "give", "between",
-        "and", "with", "for", "the", "who", "which", "what",
-        "their", "his", "her", "please", "against",
-    }
-
-    for employee in employees:
-        parts = normalize_text(employee.full_name).split()
-
-        if any(
-            len(part) >= 3 and part not in ignored and part in normalized
-            for part in parts
-        ):
-            matches.append(employee)
-
-    return list({employee.id: employee for employee in matches}.values())
-
-
-def answer_employee_comparison(question):
-    employees = find_employees_in_question(question)
-
-    if len(employees) < 2:
-        return (
-            "EMPLOYEE COMPARISON\n\n"
-            "Please mention at least two employee names or IDs.\n\n"
-            "Example: Compare Rahul Sharma and Priya Nair."
-        )
-
-    if len(employees) > 5:
-        return "Please compare no more than five employees at a time."
-
-    lines = ["EMPLOYEE COMPARISON", ""]
-
-    for employee in employees:
-        records = Attendance.objects.filter(employee=employee)
-        total = records.count()
-        present = records.filter(status__iexact="Present").count()
-        absent = records.filter(status__iexact="Absent").count()
-
-        attendance_rate = (
-            (present / total) * 100 if total else None
-        )
-
-        payroll_records = Payroll.objects.filter(employee=employee)
-        pending_count = payroll_records.filter(
-            status__iexact="Pending"
-        ).count()
-
-        lines.extend([
-            f"{employee.full_name} ({employee.employee_id})",
-            f"Department: {employee.department or 'Not specified'}",
-            f"Designation: {employee.designation or 'Not specified'}",
-            f"Status: {employee.status}",
-            f"Monthly Salary: {format_money(employee.monthly_salary)}",
-            f"Attendance Records: {total}",
-            f"Present: {present}",
-            f"Absent: {absent}",
-            (
-                f"Attendance Rate: {attendance_rate:.1f}%"
-                if attendance_rate is not None
-                else "Attendance Rate: Not available"
-            ),
-            f"Pending Payroll Records: {pending_count}",
-            "",
-            "------------------------------",
-            "",
-        ])
-
-    lines.append(
-        "Comparison uses the currently available database records. "
-        "Attendance percentages are based only on recorded attendance."
-    )
-
-    return "\n".join(lines)
-
-
-def answer_poor_attendance():
-    employees = list(get_employee_queryset())
-    results = []
-
-    for employee in employees:
-        records = Attendance.objects.filter(employee=employee)
-        total = records.count()
-
-        # Avoid classifying employees based on too few records.
-        if total < 3:
-            continue
-
-        present = records.filter(status__iexact="Present").count()
-        absent = records.filter(status__iexact="Absent").count()
-        rate = (present / total) * 100
-
-        if rate < 75:
-            results.append(
-                f"• {employee.full_name} ({employee.employee_id})\n"
-                f"  Attendance: {rate:.1f}%\n"
-                f"  Present: {present} | Absent: {absent} | Total: {total}"
-            )
-
-    if not results:
-        return (
-            "ATTENDANCE REVIEW\n\n"
-            "No employees with at least three attendance records "
-            "have an attendance rate below 75%."
-        )
-
-    return (
-        "EMPLOYEES WITH LOW RECORDED ATTENDANCE\n\n"
-        + "\n\n".join(results)
-        + "\n\nReview threshold: below 75%, with at least three "
-        "recorded attendance entries. This is an internal indicator."
-    )
-
-
-def answer_payroll_anomalies():
-    records = list(
-        Payroll.objects.select_related("employee").all().order_by(
-            "employee__full_name", "year", "month", "id"
-        )
-    )
-
-    if not records:
-        return "PAYROLL ANOMALY DETECTION\n\nNo payroll records are available."
-
-    issues = []
-    grouped = {}
-
-    for record in records:
-        key = (record.employee_id, record.month, record.year)
-        grouped.setdefault(key, []).append(record)
-
-        basic = float(record.basic_salary or 0)
-        allowances = float(record.allowances or 0)
-        deductions = float(record.deductions or 0)
-        net = float(record.net_salary or 0)
-
-        expected_net = basic + allowances - deductions
-
-        if basic < 0 or allowances < 0 or deductions < 0 or net < 0:
-            issues.append(
-                f"• Negative amount detected: "
-                f"{record.employee.full_name}, "
-                f"{record.month}/{record.year}"
-            )
-
-        if abs(net - expected_net) > 0.01:
-            issues.append(
-                f"• Net salary calculation mismatch: "
-                f"{record.employee.full_name}, "
-                f"{record.month}/{record.year}\n"
-                f"  Recorded: {format_money(net)}\n"
-                f"  Expected: {format_money(expected_net)}"
-            )
-
-        if record.month < 1 or record.month > 12:
-            issues.append(
-                f"• Invalid payroll month: "
-                f"{record.employee.full_name}, month {record.month}"
-            )
-
-        if record.year < 2000 or record.year > get_today().year + 1:
-            issues.append(
-                f"• Unusual payroll year: "
-                f"{record.employee.full_name}, year {record.year}"
-            )
-
-        employee_salary = float(record.employee.monthly_salary or 0)
-
-        if employee_salary > 0 and net > employee_salary * 2:
-            issues.append(
-                f"• Net salary is more than twice the employee's "
-                f"monthly salary: {record.employee.full_name}, "
-                f"{record.month}/{record.year}\n"
-                f"  Payroll net: {format_money(net)}\n"
-                f"  Employee monthly salary: "
-                f"{format_money(employee_salary)}"
-            )
-
-    # Detect duplicate employee/month/year records.
-    for key, matching_records in grouped.items():
-        if len(matching_records) > 1:
-            employee = matching_records[0].employee
-            month = key[1]
-            year = key[2]
-
-            issues.append(
-                f"• Duplicate payroll period: {employee.full_name}, "
-                f"{month}/{year} — {len(matching_records)} records"
-            )
-
-    if not issues:
-        return (
-            "PAYROLL ANOMALY DETECTION\n\n"
-            f"Records Checked: {len(records)}\n"
-            "No anomalies were detected by the configured checks.\n\n"
-            "This does not guarantee that every payroll record is correct."
-        )
-
-    return (
-        "PAYROLL ANOMALY DETECTION\n\n"
-        f"Records Checked: {len(records)}\n"
-        f"Potential Issues Found: {len(issues)}\n\n"
-        + "\n\n".join(issues)
-        + "\n\nThese are automated review flags, not proof of fraud "
-        "or wrongdoing. Verify each item against source payroll records."
-    )
-
-
-def calculate_document_risk_score(document):
-    """
-    Calculate a transparent internal document-review score.
-    This is not a legal compliance determination.
-    """
-    today = get_today()
-    score = 0
-    reasons = []
-
-    issue_date = document.issue_date
-    expiry_date = document.expiry_date
-    status = get_document_status(document)
-
-    if status == "Expired":
-        score += 70
-        reasons.append("Document has expired")
-
-    elif status == "Expiring Soon":
-        score += 30
-        reasons.append("Document is approaching expiry")
-
-    elif status == "Review Required":
-        score += 45
-        reasons.append("Document dates require verification")
-
-    elif status == "Pending":
-        score += 15
-        reasons.append("Expiry date is missing")
-
-    if issue_date and issue_date > today:
-        score += 25
-        reasons.append("Issue date is in the future")
-
-    if issue_date and expiry_date and expiry_date < issue_date:
-        score += 25
-        reasons.append("Expiry date is earlier than issue date")
-
-    if not issue_date:
-        score += 10
-        reasons.append("Issue date is missing")
-
-    if not expiry_date:
-        score += 10
-        reasons.append("Expiry date is missing")
-
-    score = min(score, 100)
-
-    if score >= 60:
-        level = "High"
-    elif score >= 30:
-        level = "Medium"
-    else:
-        level = "Low"
-
-    return score, level, reasons
-
-
-def answer_compliance_risk_scores():
-    documents = list(get_compliance_documents())
-
-    if not documents:
-        return "COMPLIANCE RISK SCORING\n\nNo compliance documents are available."
-
-    lines = [
-        "COMPLIANCE RISK SCORING",
-        "",
-        f"Documents Assessed: {len(documents)}",
-        "",
-    ]
-
-    high = 0
-    medium = 0
-    low = 0
-
-    scored_documents = []
-
-    for document in documents:
-        score, level, reasons = calculate_document_risk_score(document)
-
-        if level == "High":
-            high += 1
-        elif level == "Medium":
-            medium += 1
-        else:
-            low += 1
-
-        scored_documents.append((score, level, document, reasons))
-
-    scored_documents.sort(key=lambda item: item[0], reverse=True)
-
-    lines.extend([
-        f"High Risk: {high}",
-        f"Medium Risk: {medium}",
-        f"Low Risk: {low}",
-        "",
-        "DOCUMENT RISK DETAILS",
-        "",
-    ])
-
-    for score, level, document, reasons in scored_documents:
-        lines.extend([
-            f"{document.employee.full_name} — "
-            f"{document.document_name or document.document_type}",
-            f"Risk Score: {score}/100",
-            f"Risk Level: {level}",
-            f"Calculated Status: {get_document_status(document)}",
-            (
-                "Reasons: " + "; ".join(reasons)
-                if reasons else "Reasons: No major date-related flags"
-            ),
-            "",
-        ])
-
-    lines.extend([
-        "SCORING GUIDE",
-        "0–29: Low Risk",
-        "30–59: Medium Risk",
-        "60–100: High Risk",
-        "",
-        "This is an internal record-review prioritization score. "
-        "It is not a legal compliance certificate or legal finding. "
-        "Check original documents before taking action.",
-    ])
-
-    return "\n".join(lines)
-
-
-def answer_pending_payroll_by_employee():
-    records = (
-        Payroll.objects
-        .filter(status__iexact="Pending")
-        .select_related("employee")
-        .order_by("employee__full_name", "-year", "-month")
-    )
-
-    if not records.exists():
-        return "PENDING PAYROLL\n\nThere are no pending payroll records."
-
-    employee_totals = {}
-
-    for record in records:
-        name = record.employee.full_name
-        employee_totals[name] = (
-            employee_totals.get(name, 0)
-            + float(record.net_salary or 0)
-        )
-
-    lines = [
-        f"• {name}: {format_money(amount)}"
-        for name, amount in employee_totals.items()
-    ]
-
-    total_amount = records.aggregate(
-        total=Sum("net_salary")
-    )["total"] or 0
-
-    return (
-        "EMPLOYEES WITH PENDING PAYROLL\n\n"
-        f"Pending Records: {records.count()}\n"
-        f"Total Pending Amount: {format_money(total_amount)}\n\n"
-        + "\n".join(lines)
-    )
-
-
-# ==========================================================
-# EXPANDED NATURAL-LANGUAGE QUESTION HANDLER
-# This definition replaces the earlier answer_question().
-# ==========================================================
-
-def answer_question(question):
-    original_question = str(question or "").strip()
-    normalized = normalize_text(original_question)
-
-    if not normalized:
-        return "Please enter a question."
-
-    # Labour compliance guidance.
-    if contains_any(normalized, [
-        "what is labour compliance", "what is labor compliance",
-        "explain labour compliance", "explain labor compliance",
-        "labour law", "labor law", "labour codes", "labor codes",
-        "indian labour", "indian labor",
-    ]):
-        return answer_labour_compliance_basics()
-
-    # Use exact word matching for EPF and ESI abbreviations.
-    has_epf = (
-        contains_any(normalized, ["provident fund", "epfo"])
-        or bool(re.search(r"\b(epf|pf)\b", normalized))
-    )
-
-    has_esi = (
-        contains_any(normalized, ["esic", "employee state insurance"])
-        or bool(re.search(r"\besi\b", normalized))
-    )
-
-    if has_epf and has_esi:
-        return answer_epf_esi_comparison()
-
-    if has_epf:
-        return answer_epf_guidance()
-
-    if has_esi:
-        return answer_esi_guidance()
-
-    if is_labour_law_question(normalized):
-        return answer_indian_compliance_topics(normalized)
-
-    # Employee comparison must run before single-employee matching.
-    if contains_any(normalized, [
-        "compare", "comparison", "compare employees",
-        "compare employee", "difference between employees",
-    ]):
-        return answer_employee_comparison(normalized)
-
-    # Payroll anomaly detection.
-    if contains_any(normalized, [
-        "payroll anomaly", "payroll anomalies",
-        "payroll error", "payroll errors",
-        "detect payroll", "check payroll errors",
-        "suspicious payroll", "incorrect payroll",
-        "payroll irregularities",
-    ]):
-        return answer_payroll_anomalies()
-
-    # Compliance risk scoring.
-    if contains_any(normalized, [
-        "risk score", "risk scores", "score documents",
-        "compliance scoring", "compliance score",
-        "score compliance", "document risk score",
-    ]):
-        return answer_compliance_risk_scores()
-
-    # Poor attendance analysis.
-    if contains_any(normalized, [
-        "poor attendance", "low attendance",
-        "bad attendance", "attendance below",
-        "attendance percentage", "lowest attendance",
-    ]):
-        return answer_poor_attendance()
-
-    # Company-wide insights and summaries.
-    if is_hr_insights_question(normalized):
-        return answer_hr_insights()
-
-    if is_company_summary_question(normalized):
-        return answer_company_summary()
-
-    # Find employee before routing general employee/payroll queries.
-    employee = get_employee_from_question(normalized)
-
-    if employee:
-        return answer_employee_question(employee, normalized)
-
-    # Compliance risk and reminders.
-    if contains_any(normalized, [
-        "risk level", "risk assessment", "high risk",
-        "medium risk", "low risk", "compliance risk",
-    ]):
-        return answer_compliance_risk()
-
-    if contains_any(normalized, [
-        "reminder", "reminders", "renewal reminder",
-        "renewal reminders", "due date",
-    ]):
-        return answer_expiry_reminders()
-
-    if contains_any(normalized, [
-        "records requiring review", "review required",
-        "future issue date", "incorrect date",
-        "documents needing review", "date verification",
-    ]):
-        return answer_review_records()
-
-    if contains_any(normalized, [
-        "what should i do", "how to renew",
-        "how to handle expired", "how to fix",
-        "recommended steps", "next steps",
-        "what do i do", "how should i handle",
-    ]):
-        return answer_compliance_action_question()
-
-    if is_compliance_question(normalized):
-        return answer_compliance_question(normalized)
-
-    # Salary analysis.
-    if contains_any(normalized, [
-        "highest salary", "highest paid", "highest earning",
-        "most salary", "maximum salary", "top salary",
-    ]):
-        return answer_highest_salary()
-
-    if contains_any(normalized, [
-        "total salary", "salary expense", "salary expenses",
-        "company salary", "monthly salary expense",
-        "total monthly salary",
-    ]):
-        return answer_total_salary_expense()
-
-    # Employee statistics.
-    if is_company_employee_list_question(normalized):
-        return answer_employee_statistics(normalized)
-
-    # Specific pending payroll employee summary.
-    if contains_any(normalized, [
-        "which employees have pending payroll",
-        "employees with pending payroll",
-        "who has pending payroll",
-        "list pending payroll",
-        "show pending payroll",
-        "pending payroll employees",
-    ]):
-        return answer_pending_payroll_by_employee()
-
-    # Company-wide attendance and payroll.
-    if contains_any(normalized, [
-        "attendance", "absent", "present", "who missed",
-    ]):
-        return answer_attendance_question(normalized)
-
-    if contains_any(normalized, [
-        "payroll", "salary", "payment", "pending", "paid",
-    ]):
-        return answer_payroll_question(normalized)
-
-    if contains_any(normalized, [
-        "employee", "employees", "staff", "workforce", "team",
-    ]):
-        return answer_employee_statistics(normalized)
-
-    return (
-        "HELLO! I'M WORKGUARD AI\n\n"
-        "I can answer natural-language HR questions using your "
-        "WorkGuard AI database.\n\n"
-        "EMPLOYEE MANAGEMENT\n"
-        "• Show Rahul Sharma's profile.\n"
-        "• Compare Rahul Sharma and Priya Nair.\n"
-        "• Who has the highest salary?\n"
-        "• Show all active employees.\n\n"
-        "ATTENDANCE\n"
-        "• Who was absent today?\n"
-        "• Show employees with poor attendance.\n"
-        "• Show Rahul Sharma's attendance.\n\n"
-        "PAYROLL\n"
-        "• Who has pending payroll?\n"
-        "• Show Rahul Sharma's payroll history.\n"
-        "• Detect payroll anomalies.\n"
-        "• What is the monthly salary expense?\n\n"
-        "COMPLIANCE\n"
-        "• Show expired documents.\n"
-        "• Which documents are expiring soon?\n"
-        "• Give me a compliance risk assessment.\n"
-        "• Calculate compliance risk scores.\n\n"
-        "HR INSIGHTS\n"
-        "• Give me HR insights.\n"
-        "• What needs HR attention?\n"
-        "• Give me a company summary.\n\n"
-        "LABOUR GUIDANCE\n"
-        "• Explain Indian labour codes.\n"
-        "• Explain EPF requirements.\n"
-        "• Explain ESI requirements.\n"
-        "• Compare EPF and ESI.\n\n"
-        "Note: Answers use programmed rules and current database "
-        "records. Payroll and compliance flags require human review."
-    )
-
-def answer_hr_action_priority():
-    from employees.models import Employee
-    from attendance.models import Attendance
-    from payroll.models import Payroll
-    from compliance.models import ComplianceDocument
-
-    actions = []
-
-    # 1. Compliance document review
-    for document in ComplianceDocument.objects.select_related("employee").all():
-        status = get_document_status(document)
-
-        if status == "Expired":
-            actions.append({
-                "priority": 1,
-                "category": "COMPLIANCE",
-                "employee": document.employee.full_name,
-                "action": f"Renew expired document: {document.document_name}"
-            })
-
-        elif status == "Review Required":
-            actions.append({
-                "priority": 1,
-                "category": "COMPLIANCE",
-                "employee": document.employee.full_name,
-                "action": f"Verify document dates: {document.document_name}"
-            })
-
-        elif status == "Expiring Soon":
-            actions.append({
-                "priority": 2,
-                "category": "COMPLIANCE",
-                "employee": document.employee.full_name,
-                "action": f"Prepare renewal: {document.document_name}"
-            })
-
-    # 2. Pending payroll
-    pending_payroll = Payroll.objects.filter(
-        status__iexact="Pending"
-    ).select_related("employee")
-
-    for record in pending_payroll:
-        actions.append({
-            "priority": 2,
-            "category": "PAYROLL",
-            "employee": record.employee.full_name,
-            "action": (
-                f"Review pending payroll for "
-                f"{record.month}/{record.year} "
-                f"(₹{record.net_salary})"
-            )
-        })
-
-    # 3. Attendance review
-    active_employees = Employee.objects.filter(status__iexact="Active")
-
-    for employee in active_employees:
-        records = Attendance.objects.filter(employee=employee)
-        total = records.count()
-
-        if total >= 3:
-            absent = records.filter(status__iexact="Absent").count()
-            percentage = (absent / total) * 100
-
-            if percentage >= 25:
-                actions.append({
-                    "priority": 2,
-                    "category": "ATTENDANCE",
-                    "employee": employee.full_name,
-                    "action": (
-                        f"Review repeated absences: "
-                        f"{absent} absent out of {total} recorded days"
-                    )
-                })
-
-    # 4. Sort actions by priority
-    actions.sort(key=lambda item: item["priority"])
-
-    if not actions:
-        return (
-            "HR ACTION PRIORITY\n\n"
-            "No urgent HR actions were identified "
-            "from the available records."
-        )
-
-    # 5. Build response
-    response = [
-        "HR ACTION PRIORITY",
-        "",
-        f"Total Actions: {len(actions)}",
-        ""
-    ]
-
-    for index, item in enumerate(actions, start=1):
-        priority_label = (
-            "URGENT" if item["priority"] == 1 else "REVIEW"
-        )
-
-        response.append(
-            f"{index}. [{priority_label}] {item['category']}\n"
-            f"Employee: {item['employee']}\n"
-            f"Action: {item['action']}\n"
-        )
-
-    response.append(
-        "NOTE: These are internal record-review recommendations. "
-        "Verify original records before taking action."
-    )
-
-    return "\n".join(response)
-
-
-# Extend the existing assistant question handler
-_previous_answer_question = answer_question
-
-
-def answer_question(question):
-    normalized = question.lower()
-
-    priority_keywords = [
-        "hr action priority",
-        "priority actions",
-        "action priority",
-        "what should hr do",
-        "what actions are needed",
-        "hr action list",
-        "pending hr actions"
-    ]
-
-    if any(keyword in normalized for keyword in priority_keywords):
-        return answer_hr_action_priority()
-
-    return _previous_answer_question(question)
