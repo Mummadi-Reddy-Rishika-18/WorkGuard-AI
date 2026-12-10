@@ -1,11 +1,17 @@
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type CSSProperties,
+} from 'react'
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset'
 
 const API = '/api/auth'
 
-const field: React.CSSProperties = {
+const field: CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
   border: '1px solid #cbd5e1',
@@ -17,20 +23,16 @@ const field: React.CSSProperties = {
 async function readResponse(response: Response) {
   const text = await response.text()
 
-  if (!text.trim()) {
-    throw new Error(
-      `Server returned an empty response (HTTP ${response.status}). Please check the backend server.`
-    )
-  }
+  let data: any = {}
 
-  let data: any
-
-  try {
-    data = JSON.parse(text)
-  } catch {
-    throw new Error(
-      `Server returned an invalid response (HTTP ${response.status}). Check the Django backend and Vite proxy.`
-    )
+  if (text.trim()) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      throw new Error(
+        `Invalid server response (HTTP ${response.status}).`
+      )
+    }
   }
 
   if (!response.ok) {
@@ -45,10 +47,13 @@ async function readResponse(response: Response) {
   return data
 }
 
-export default function AuthGate({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState(
-    () => sessionStorage.getItem('workguard_token') || ''
-  )
+export default function AuthGate({
+  children,
+}: {
+  children: ReactNode
+}) {
+  const [token, setToken] = useState('')
+  const [checking, setChecking] = useState(true)
 
   const [mode, setMode] = useState<Mode>('login')
   const [email, setEmail] = useState('')
@@ -56,58 +61,174 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [confirm, setConfirm] = useState('')
   const [uid, setUid] = useState('')
   const [actionToken, setActionToken] = useState('')
+
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // Check whether a previously saved login token is still valid.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
+    let active = true
 
-    const action = params.get('auth_action')
-    const userId = params.get('uid')
-    const verificationToken = params.get('token')
+    async function checkSession() {
+      const savedToken =
+        sessionStorage.getItem('workguard_token') || ''
 
-    if (action === 'verify' && userId && verificationToken) {
-      setBusy(true)
-      setError('')
-      setMessage('')
+      if (!savedToken) {
+        if (active) {
+          setChecking(false)
+        }
+        return
+      }
 
-      fetch(`${API}/verify-email/`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          uid: userId,
-          token: verificationToken,
-        }),
-      })
-        .then(readResponse)
-        .then(data => {
-          setMessage(data.message || 'Email verified. You can now log in.')
-          setMode('login')
-        })
-        .catch(err => {
+      try {
+        const response = await fetch(
+          '/api/dashboard/stats/',
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Token ${savedToken}`,
+            },
+          }
+        )
+
+        if (response.status === 401 || response.status === 403) {
+          sessionStorage.removeItem('workguard_token')
+
+          if (active) {
+            setToken('')
+          }
+
+          return
+        }
+
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}))
+
+          throw new Error(
+            data.detail ||
+            `Session verification failed (HTTP ${response.status}).`
+          )
+        }
+
+        if (active) {
+          setToken(savedToken)
+          setError('')
+        }
+      } catch (err) {
+        if (active) {
           setError(
             err instanceof Error
               ? err.message
-              : 'Email verification failed.'
+              : 'Unable to connect to the backend.'
           )
-        })
-        .finally(() => {
-          setBusy(false)
-          window.history.replaceState({}, '', window.location.pathname)
-        })
-    } else if (action === 'reset' && userId && verificationToken) {
-      setUid(userId)
-      setActionToken(verificationToken)
-      setMode('reset')
-      window.history.replaceState({}, '', window.location.pathname)
+        }
+      } finally {
+        if (active) {
+          setChecking(false)
+        }
+      }
+    }
+
+    checkSession()
+
+    return () => {
+      active = false
     }
   }, [])
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
+  // Handle email verification and password reset links.
+  useEffect(() => {
+    let active = true
+
+    async function handleAuthAction() {
+      const params = new URLSearchParams(
+        window.location.search
+      )
+
+      const action = params.get('auth_action')
+      const userId = params.get('uid')
+      const verificationToken = params.get('token')
+
+      if (
+        action === 'verify' &&
+        userId &&
+        verificationToken
+      ) {
+        setBusy(true)
+
+        try {
+          const response = await fetch(
+            `${API}/verify-email/`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                uid: userId,
+                token: verificationToken,
+              }),
+            }
+          )
+
+          const data = await readResponse(response)
+
+          if (active) {
+            setMessage(
+              data.message ||
+              'Email verified. You can now log in.'
+            )
+            setError('')
+            setMode('login')
+          }
+        } catch (err) {
+          if (active) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : 'Email verification failed.'
+            )
+          }
+        } finally {
+          if (active) {
+            setBusy(false)
+          }
+
+          window.history.replaceState(
+            {},
+            '',
+            window.location.pathname
+          )
+        }
+      } else if (
+        action === 'reset' &&
+        userId &&
+        verificationToken
+      ) {
+        setUid(userId)
+        setActionToken(verificationToken)
+        setMode('reset')
+
+        window.history.replaceState(
+          {},
+          '',
+          window.location.pathname
+        )
+      }
+    }
+
+    handleAuthAction()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function submit(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault()
 
     setError('')
     setMessage('')
@@ -138,7 +259,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
           password,
         }
       } else if (mode === 'forgot') {
-        body = { email: email.trim() }
+        body = {
+          email: email.trim(),
+        }
       } else {
         body = {
           email: email.trim(),
@@ -146,27 +269,43 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         }
       }
 
-      const response = await fetch(`${API}/${endpoint}/`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      })
+      const response = await fetch(
+        `${API}/${endpoint}/`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        }
+      )
 
       const data = await readResponse(response)
 
       if (mode === 'login') {
         if (!data.token) {
-          throw new Error('Login response did not contain an authentication token.')
+          throw new Error(
+            'Login response did not contain an authentication token.'
+          )
         }
 
-        sessionStorage.setItem('workguard_token', data.token)
+        // Save token before loading protected dashboard data.
+        sessionStorage.setItem(
+          'workguard_token',
+          data.token
+        )
+
         setToken(data.token)
+        setError('')
+        setMessage('')
+        setPassword('')
+
         return
       }
 
-      setMessage(data.message || 'Request completed successfully.')
+      setMessage(
+        data.message || 'Request completed successfully.'
+      )
 
       if (mode === 'register') {
         setPassword('')
@@ -190,7 +329,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }
 
   async function logout() {
-    const savedToken = sessionStorage.getItem('workguard_token') || ''
+    const savedToken =
+      sessionStorage.getItem('workguard_token') || ''
 
     try {
       await fetch(`${API}/logout/`, {
@@ -200,15 +340,33 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         },
       })
     } catch {
-      // Clear the local session even if the server is unavailable.
+      // Clear local session even if the backend is unavailable.
     }
 
     sessionStorage.removeItem('workguard_token')
+
     setToken('')
-    setMode('login')
     setPassword('')
+    setConfirm('')
     setError('')
     setMessage('')
+    setMode('login')
+  }
+
+  if (checking) {
+    return (
+      <main
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          fontFamily: 'Inter, system-ui, sans-serif',
+          color: '#475569',
+        }}
+      >
+        Checking your WorkGuard AI session...
+      </main>
+    )
   }
 
   if (token) {
@@ -266,11 +424,21 @@ export default function AuthGate({ children }: { children: ReactNode }) {
           boxShadow: '0 15px 45px #0f172a18',
         }}
       >
-        <h1 style={{ margin: '0 0 5px', fontSize: 27 }}>
+        <h1
+          style={{
+            margin: '0 0 5px',
+            fontSize: 27,
+          }}
+        >
           WorkGuard AI
         </h1>
 
-        <p style={{ color: '#64748b', marginBottom: 24 }}>
+        <p
+          style={{
+            color: '#64748b',
+            marginBottom: 24,
+          }}
+        >
           {title}
         </p>
 
@@ -295,6 +463,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
               background: '#fef2f2',
               color: '#b91c1c',
               borderRadius: 8,
+              overflowWrap: 'anywhere',
             }}
           >
             {error}
@@ -311,12 +480,15 @@ export default function AuthGate({ children }: { children: ReactNode }) {
           {mode !== 'reset' && (
             <label>
               Email address
+
               <input
                 required
                 type="email"
                 autoComplete="email"
                 value={email}
-                onChange={e => setEmail(e.target.value)}
+                onChange={event =>
+                  setEmail(event.target.value)
+                }
                 style={field}
               />
             </label>
@@ -324,16 +496,23 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
           {['login', 'register', 'reset'].includes(mode) && (
             <label>
-              {mode === 'reset' ? 'New password' : 'Password'}
+              {mode === 'reset'
+                ? 'New password'
+                : 'Password'}
+
               <input
                 required
                 minLength={8}
                 type="password"
                 autoComplete={
-                  mode === 'login' ? 'current-password' : 'new-password'
+                  mode === 'login'
+                    ? 'current-password'
+                    : 'new-password'
                 }
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={event =>
+                  setPassword(event.target.value)
+                }
                 style={field}
               />
             </label>
@@ -342,13 +521,16 @@ export default function AuthGate({ children }: { children: ReactNode }) {
           {mode === 'reset' && (
             <label>
               Confirm password
+
               <input
                 required
                 minLength={8}
                 type="password"
                 autoComplete="new-password"
                 value={confirm}
-                onChange={e => setConfirm(e.target.value)}
+                onChange={event =>
+                  setConfirm(event.target.value)
+                }
                 style={field}
               />
             </label>
@@ -369,7 +551,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             }}
           >
             {busy
-              ? 'Please wait…'
+              ? 'Please wait...'
               : mode === 'login'
                 ? 'Log in'
                 : mode === 'register'
@@ -383,6 +565,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         <div
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             gap: 16,
             marginTop: 18,
             fontSize: 13,
@@ -390,28 +573,37 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         >
           {mode === 'login' ? (
             <>
-              <button onClick={() => {
-                setError('')
-                setMessage('')
-                setMode('register')
-              }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setError('')
+                  setMessage('')
+                  setMode('register')
+                }}
+              >
                 Create account
               </button>
 
-              <button onClick={() => {
-                setError('')
-                setMessage('')
-                setMode('forgot')
-              }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setError('')
+                  setMessage('')
+                  setMode('forgot')
+                }}
+              >
                 Forgot password?
               </button>
             </>
           ) : (
-            <button onClick={() => {
-              setError('')
-              setMessage('')
-              setMode('login')
-            }}>
+            <button
+              type="button"
+              onClick={() => {
+                setError('')
+                setMessage('')
+                setMode('login')
+              }}
+            >
               Back to login
             </button>
           )}
@@ -425,8 +617,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
               marginTop: 16,
             }}
           >
-            During local development, open the verification or password
-            reset link printed in the Django backend terminal.
+            During local development, open the verification
+            or password reset link printed in the Django
+            backend terminal.
           </p>
         )}
       </section>

@@ -328,48 +328,99 @@ function App() {
   async function loadData() {
     setLoading(true)
 
+    const endpoints = {
+      dashboard: `${API}/dashboard/stats/`,
+      analytics: `${API}/dashboard/analytics/`,
+      employees: `${API}/employees/`,
+      attendance: `${API}/attendance/`,
+      payroll: `${API}/payroll/`,
+      compliance: `${API}/compliance/`,
+      leaves: `${API}/leaves/`,
+    }
+
     try {
-      const endpoints = [
-        `${API}/dashboard/stats/`,
-        `${API}/dashboard/analytics/`,
-        `${API}/employees/`,
-        `${API}/attendance/`,
-        `${API}/payroll/`,
-        `${API}/compliance/`,
-        `${API}/leaves/`,
-      ]
+      const results = await Promise.all(
+        Object.entries(endpoints).map(async ([key, url]) => {
+          try {
+            const response = await apiFetch(url)
+            const responseText = await response.text()
 
-      const responses = await Promise.all(endpoints.map(url => apiFetch(url)))
+            let data: any = {}
+            if (responseText.trim()) {
+              try {
+                data = JSON.parse(responseText)
+              } catch {
+                throw new Error(
+                  `Invalid JSON response: ${responseText.slice(0, 200)}`
+                )
+              }
+            }
 
-      for (const response of responses) {
-        if (!response.ok) {
-          throw new Error(`API request failed: ${response.status}`)
-        }
+            if (!response.ok) {
+              throw new Error(
+                `HTTP ${response.status}: ${
+                  data.detail ||
+                  data.error ||
+                  data.message ||
+                  responseText.slice(0, 200) ||
+                  response.statusText
+                }`
+              )
+            }
+
+            return { key, data, error: null as string | null }
+          } catch (error) {
+            return {
+              key,
+              data: null,
+              error: error instanceof Error ? error.message : String(error),
+            }
+          }
+        })
+      )
+
+      const getData = (key: string): any =>
+        results.find(item => item.key === key)?.data
+
+      const dashboardData = getData('dashboard')
+      const analyticsData = getData('analytics')
+      const employeeData = getData('employees')
+      const attendanceData = getData('attendance')
+      const payrollData = getData('payroll')
+      const complianceData = getData('compliance')
+      const leaveData = getData('leaves')
+
+      if (dashboardData) setDashboard(dashboardData)
+
+      if (analyticsData) {
+        setMonthlyAnalytics({
+          attendance_trends: analyticsData.attendance_trends || [],
+          payroll_trends: analyticsData.payroll_trends || [],
+        })
       }
 
-      const [
-        dashboardData,
-        analyticsData,
-        employeeData,
-        attendanceData,
-        payrollData,
-        complianceData,
-        leaveData,
-      ] = await Promise.all(responses.map(response => response.json()))
+      if (employeeData) setEmployees(employeeData.employees || [])
+      if (attendanceData) setAttendance(attendanceData.attendance || [])
+      if (payrollData) setPayroll(payrollData.payroll || [])
+      if (complianceData) setDocuments(complianceData.documents || [])
+      if (leaveData) setLeaves(leaveData.leaves || [])
 
-      setDashboard(dashboardData)
-      setMonthlyAnalytics({
-        attendance_trends: analyticsData.attendance_trends || [],
-        payroll_trends: analyticsData.payroll_trends || [],
-      })
-      setEmployees(employeeData.employees || [])
-      setAttendance(attendanceData.attendance || [])
-      setPayroll(payrollData.payroll || [])
-      setDocuments(complianceData.documents || [])
-      setLeaves(leaveData.leaves || [])
+      const failures = results.filter(item => item.error)
+
+      if (failures.length > 0) {
+        const errorMessage = failures
+          .map(item => `${item.key}: ${item.error}`)
+          .join('\n\n')
+
+        console.error('WorkGuard AI API loading errors:', failures)
+        alert(`Some WorkGuard AI data could not load:\n\n${errorMessage}`)
+      }
     } catch (error) {
-      console.error('Data loading error:', error)
-      alert('Unable to load data. Check that the Django backend is running.')
+      const message =
+        error instanceof Error ? error.message : String(error)
+
+      console.error('WorkGuard AI data-loading error:', error)
+      alert(`WorkGuard AI could not load its data.\n\n${message}`)
     } finally {
       setLoading(false)
     }

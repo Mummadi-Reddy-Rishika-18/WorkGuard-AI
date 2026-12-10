@@ -22,7 +22,6 @@ from .models import AccountProfile, Company
 
 
 logger = logging.getLogger(__name__)
-
 User = get_user_model()
 
 SALT = "workguard-account-action"
@@ -30,18 +29,14 @@ RESET_SALT = SALT + "-reset"
 
 
 def read_payload(request):
-    """Safely read JSON request data."""
     try:
         data = json.loads(request.body or "{}")
-        if not isinstance(data, dict):
-            return None
-        return data
+        return data if isinstance(data, dict) else None
     except (json.JSONDecodeError, UnicodeDecodeError):
         return None
 
 
 def frontend_url():
-    """Use the configured frontend URL instead of trusting the request Origin."""
     return getattr(
         settings,
         "FRONTEND_URL",
@@ -134,17 +129,16 @@ def register(request):
                 name=f"{email.split('@')[0][:120]}'s Workspace",
             )
 
-            token = signing.dumps(
-                {
-                    "uid": user.pk,
-                    "email": email,
-                },
-                salt=SALT,
-            )
+        uid = get_uid(user)
 
-            uid = get_uid(user)
-            link = action_link("verify", uid, token)
+        verification_token = signing.dumps(
+            {"uid": user.pk, "email": email},
+            salt=SALT,
+        )
 
+        link = action_link("verify", uid, verification_token)
+
+        try:
             send_action_email(
                 "Verify your WorkGuard AI email",
                 (
@@ -154,6 +148,18 @@ def register(request):
                     "This verification link expires in 24 hours."
                 ),
                 email,
+            )
+        except Exception:
+            logger.exception("Verification email could not be sent.")
+            return JsonResponse(
+                {
+                    "message": (
+                        "Your account was created, but the verification "
+                        "email could not be sent. Check the Django "
+                        "terminal during local development."
+                    )
+                },
+                status=201,
             )
 
         return JsonResponse(
@@ -173,15 +179,9 @@ def register(request):
         )
 
     except Exception:
-        logger.exception("WorkGuard registration or verification email failed.")
-
+        logger.exception("WorkGuard registration failed.")
         return JsonResponse(
-            {
-                "detail": (
-                    "Unable to complete registration or send the "
-                    "verification email. Please try again."
-                )
-            },
+            {"detail": "Unable to complete registration. Please try again."},
             status=503,
         )
 
@@ -198,10 +198,10 @@ def verify_email(request):
         )
 
     try:
-        uid = force_str(
+        uid_value = force_str(
             urlsafe_base64_decode(data.get("uid", ""))
         )
-        user_id = int(uid)
+        user_id = int(uid_value)
 
         info = signing.loads(
             data.get("token", ""),
@@ -217,9 +217,7 @@ def verify_email(request):
             email=info["email"],
         )
 
-        profile, _ = AccountProfile.objects.get_or_create(
-            user=user
-        )
+        profile, _ = AccountProfile.objects.get_or_create(user=user)
 
         if not profile.email_verified:
             profile.email_verified = True
@@ -281,11 +279,8 @@ def login(request):
             status=403,
         )
 
-    # Superusers do not require email verification.
     if not user.is_superuser:
-        profile, _ = AccountProfile.objects.get_or_create(
-            user=user
-        )
+        profile, _ = AccountProfile.objects.get_or_create(user=user)
 
         if not profile.email_verified:
             return JsonResponse(
@@ -323,9 +318,7 @@ def logout(request):
         if token_key:
             Token.objects.filter(key=token_key).delete()
 
-    return JsonResponse(
-        {"message": "Logged out successfully."}
-    )
+    return JsonResponse({"message": "Logged out successfully."})
 
 
 @csrf_exempt
@@ -352,12 +345,11 @@ def password_reset_request(request):
         is_active=True,
     ).first()
 
-    # Always return the same response to prevent account enumeration.
     if user:
         try:
             uid = get_uid(user)
 
-            token = signing.dumps(
+            reset_token = signing.dumps(
                 {
                     "uid": user.pk,
                     "email": user.email,
@@ -366,7 +358,7 @@ def password_reset_request(request):
                 salt=RESET_SALT,
             )
 
-            link = action_link("reset", uid, token)
+            link = action_link("reset", uid, reset_token)
 
             send_action_email(
                 "Reset your WorkGuard AI password",
@@ -417,18 +409,17 @@ def password_reset_confirm(request):
             max_age=60 * 60,
         )
 
+        if int(info["uid"]) != uid:
+            raise ValueError("Invalid reset token.")
+
         user = User.objects.get(
             pk=uid,
             email=info["email"],
             is_active=True,
         )
 
-        if int(info["uid"]) != uid:
-            raise ValueError("Invalid reset token.")
-
-        # Makes reset links one-time-use after a successful password change.
         if info.get("password_hash") != user.password:
-            raise ValueError("This reset link has already been used.")
+            raise ValueError("Reset link has already been used.")
 
         password = str(data.get("password", ""))
 
@@ -443,7 +434,6 @@ def password_reset_confirm(request):
         user.set_password(password)
         user.save(update_fields=["password"])
 
-        # Revoke all existing API tokens.
         Token.objects.filter(user=user).delete()
 
         return JsonResponse(
@@ -476,7 +466,6 @@ def password_reset_confirm(request):
 
     except Exception:
         logger.exception("Unexpected password reset error.")
-
         return JsonResponse(
             {"detail": "Unable to reset password. Please try again."},
             status=500,

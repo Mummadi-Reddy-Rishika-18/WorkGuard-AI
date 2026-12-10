@@ -35,6 +35,7 @@ urlpatterns = [
     ),
 
     path("api/auth/", include("accounts.urls")),
+    
     path("api/dashboard/", include("dashboard.urls")),
     path("api/employees/", include("employees.urls")),
     path("api/attendance/", include("attendance.urls")),

@@ -6,11 +6,14 @@ from django.http import JsonResponse
 from rest_framework.authtoken.models import Token
 
 from .models import Company
-from .tenant import set_current_company_id, reset_current_company_id
+from .tenant import (
+    set_current_company_id,
+    reset_current_company_id,
+)
 
 
 class RequireApiTokenMiddleware:
-    """Rate-limit API requests, authenticate users and enforce company isolation."""
+    """Authenticate API requests and enforce company isolation."""
 
     PUBLIC_PREFIXES = ("/api/auth/",)
 
@@ -22,14 +25,12 @@ class RequireApiTokenMiddleware:
         self.get_response = get_response
 
     def get_client_ip(self, request):
-        # Use the direct connection IP. Do not trust client-supplied
-        # X-Forwarded-For headers.
         return request.META.get("REMOTE_ADDR") or "unknown"
 
     def check_rate_limit(self, request):
-        """Return a 429 response when the request limit is exceeded."""
-
-        is_auth_request = request.path.startswith(self.PUBLIC_PREFIXES)
+        is_auth_request = request.path.startswith(
+            self.PUBLIC_PREFIXES
+        )
 
         limit = (
             self.AUTH_RATE_LIMIT
@@ -41,10 +42,12 @@ class RequireApiTokenMiddleware:
         client_ip = self.get_client_ip(request)
 
         raw_key = f"workguard_rate_{category}_{client_ip}"
-        hashed_key = hashlib.sha256(raw_key.encode()).hexdigest()
+        hashed_key = hashlib.sha256(
+            raw_key.encode()
+        ).hexdigest()
+
         cache_key = f"wg_rate_{hashed_key}"
 
-        # Start a new 60-second window for the first request.
         created = cache.add(
             cache_key,
             1,
@@ -57,7 +60,6 @@ class RequireApiTokenMiddleware:
             try:
                 request_count = cache.incr(cache_key)
             except ValueError:
-                # The key may have expired between checking and incrementing.
                 cache.add(
                     cache_key,
                     1,
@@ -86,54 +88,82 @@ class RequireApiTokenMiddleware:
         if not request.path.startswith("/api/"):
             return self.get_response(request)
 
-        # Do not rate-limit browser CORS preflight requests.
+        # Allow browser preflight requests.
         if request.method == "OPTIONS":
             return self.get_response(request)
 
-        # Apply rate limiting to both public and protected API endpoints.
+        # Public authentication endpoints.
+        if request.path.startswith(self.PUBLIC_PREFIXES):
+            rate_limit_response = self.check_rate_limit(request)
+
+            if rate_limit_response is not None:
+                return rate_limit_response
+
+            return self.get_response(request)
+
+        # Rate-limit protected API endpoints.
         rate_limit_response = self.check_rate_limit(request)
 
         if rate_limit_response is not None:
             return rate_limit_response
 
-        # Authentication endpoints remain public.
-        if request.path.startswith(self.PUBLIC_PREFIXES):
-            return self.get_response(request)
+        authorization = request.headers.get(
+            "Authorization",
+            "",
+        )
 
-        header = request.headers.get("Authorization", "")
-
-        if not header.startswith("Token "):
+        if not authorization.startswith("Token "):
             return JsonResponse(
                 {"detail": "Authentication required."},
                 status=401,
             )
 
-        key = header.split(" ", 1)[1].strip()
+        token_key = authorization.split(" ", 1)[1].strip()
+
+        if not token_key:
+            return JsonResponse(
+                {"detail": "Authentication required."},
+                status=401,
+            )
 
         try:
             token = Token.objects.select_related("user").get(
-                key=key,
+                key=token_key,
                 user__is_active=True,
             )
         except Token.DoesNotExist:
             return JsonResponse(
-                {"detail": "Invalid or expired authentication token."},
+                {
+                    "detail": (
+                        "Invalid or expired authentication token."
+                    )
+                },
                 status=401,
             )
 
         user = token.user
 
-        # Superusers do not require email verification.
+        # Require verified email for normal accounts.
         if not user.is_superuser:
-            profile = getattr(user, "account_profile", None)
+            profile = getattr(
+                user,
+                "account_profile",
+                None,
+            )
 
             if profile is None or not profile.email_verified:
                 return JsonResponse(
-                    {"detail": "Please verify your email before continuing."},
+                    {
+                        "detail": (
+                            "Please verify your email before continuing."
+                        )
+                    },
                     status=403,
                 )
 
-        company = Company.objects.filter(owner=user).first()
+        company = Company.objects.filter(
+            owner=user
+        ).first()
 
         if company is None:
             return JsonResponse(
