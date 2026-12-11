@@ -3,25 +3,54 @@ from django.db import migrations, models
 import django.db.models.deletion
 
 
+
 def assign_existing_employees(apps, schema_editor):
     User = apps.get_model(*settings.AUTH_USER_MODEL.split("."))
     Company = apps.get_model("accounts", "Company")
     Employee = apps.get_model("employees", "Employee")
 
-    # The existing workforce data belongs to the first normal registered user.
-    # If no normal user exists in another installation, use the first account.
-    owner = User.objects.filter(is_superuser=False).order_by("pk").first()
+    db_alias = schema_editor.connection.alias
+
+    unassigned = (
+        Employee._base_manager.using(db_alias)
+        .filter(company__isnull=True)
+    )
+
+    # No existing employees: nothing needs to be assigned.
+    if not unassigned.exists():
+        return
+
+    owner = (
+        User._base_manager.using(db_alias)
+        .filter(is_superuser=False)
+        .order_by("pk")
+        .first()
+    )
+
     if owner is None:
-        owner = User.objects.order_by("pk").first()
+        owner = (
+            User._base_manager.using(db_alias)
+            .order_by("pk")
+            .first()
+        )
 
     if owner is None:
         raise RuntimeError(
-            "Cannot assign existing employees: no user account exists."
+            "Existing employees need a registered owner account."
         )
 
-    company = Company.objects.get(owner_id=owner.pk)
-    Employee.objects.filter(company__isnull=True).update(company_id=company.pk)
+    company = (
+        Company._base_manager.using(db_alias)
+        .filter(owner_id=owner.pk)
+        .first()
+    )
 
+    if company is None:
+        raise RuntimeError(
+            "The existing employee owner has no company."
+        )
+
+    unassigned.update(company_id=company.pk)
 
 class Migration(migrations.Migration):
     dependencies = [
