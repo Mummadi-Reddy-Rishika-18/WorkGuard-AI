@@ -79,9 +79,9 @@ def main():
     print("Backup location:", OUTPUT_FILE)
     print("Records exported:", len(records))
 
-    secret = getpass.getpass(
-        "\nEnter your Render WORKGUARD_IMPORT_SECRET: "
-    )
+    secret = Path.home().joinpath(
+    "workguard_secret.txt"
+	).read_text(encoding="utf-8").strip()
 
     if not secret:
         print("Secret missing. Upload cancelled.")
