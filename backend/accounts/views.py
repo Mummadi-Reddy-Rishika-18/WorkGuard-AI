@@ -3,7 +3,7 @@ import json
 import logging
 
 from django.conf import settings
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core import signing
 from django.core.exceptions import ValidationError
@@ -15,7 +15,6 @@ from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
-
 from rest_framework.authtoken.models import Token
 
 from .models import AccountProfile, Company
@@ -64,6 +63,10 @@ def send_action_email(subject, message, email):
         fail_silently=False,
     )
 
+
+# --------------------------------------------------
+# REGISTER
+# --------------------------------------------------
 
 @csrf_exempt
 @require_POST
@@ -149,14 +152,16 @@ def register(request):
                 ),
                 email,
             )
+
         except Exception:
             logger.exception("Verification email could not be sent.")
+
             return JsonResponse(
                 {
                     "message": (
                         "Your account was created, but the verification "
-                        "email could not be sent. Check the Django "
-                        "terminal during local development."
+                        "email could not be sent. Please check the email "
+                        "configuration."
                     )
                 },
                 status=201,
@@ -180,11 +185,16 @@ def register(request):
 
     except Exception:
         logger.exception("WorkGuard registration failed.")
+
         return JsonResponse(
             {"detail": "Unable to complete registration. Please try again."},
             status=503,
         )
 
+
+# --------------------------------------------------
+# VERIFY EMAIL
+# --------------------------------------------------
 
 @csrf_exempt
 @require_POST
@@ -201,6 +211,7 @@ def verify_email(request):
         uid_value = force_str(
             urlsafe_base64_decode(data.get("uid", ""))
         )
+
         user_id = int(uid_value)
 
         info = signing.loads(
@@ -224,7 +235,11 @@ def verify_email(request):
             profile.save(update_fields=["email_verified"])
 
         return JsonResponse(
-            {"message": "Email verified successfully. You can now log in."}
+            {
+                "message": (
+                    "Email verified successfully. You can now log in."
+                )
+            }
         )
 
     except (
@@ -241,6 +256,10 @@ def verify_email(request):
         )
 
 
+# --------------------------------------------------
+# LOGIN
+# --------------------------------------------------
+
 @csrf_exempt
 @require_POST
 def login(request):
@@ -252,7 +271,7 @@ def login(request):
             status=400,
         )
 
-    email = str(data.get("email", "")).strip().lower()
+    email = str(data.get("email", "")).strip()
     password = str(data.get("password", ""))
 
     if not email or not password:
@@ -261,13 +280,9 @@ def login(request):
             status=400,
         )
 
-    user = authenticate(
-        request,
-        username=email,
-        password=password,
-    )
+    user = User.objects.filter(email__iexact=email).first()
 
-    if user is None:
+    if user is None or not user.check_password(password):
         return JsonResponse(
             {"detail": "Incorrect email or password."},
             status=400,
@@ -307,6 +322,10 @@ def login(request):
     )
 
 
+# --------------------------------------------------
+# LOGOUT
+# --------------------------------------------------
+
 @csrf_exempt
 @require_POST
 def logout(request):
@@ -318,8 +337,14 @@ def logout(request):
         if token_key:
             Token.objects.filter(key=token_key).delete()
 
-    return JsonResponse({"message": "Logged out successfully."})
+    return JsonResponse(
+        {"message": "Logged out successfully."}
+    )
 
+
+# --------------------------------------------------
+# PASSWORD RESET REQUEST
+# --------------------------------------------------
 
 @csrf_exempt
 @require_POST
@@ -373,7 +398,9 @@ def password_reset_request(request):
             )
 
         except Exception:
-            logger.exception("Password reset email could not be sent.")
+            logger.exception(
+                "Password reset email could not be sent."
+            )
 
     return JsonResponse(
         {
@@ -384,6 +411,10 @@ def password_reset_request(request):
         }
     )
 
+
+# --------------------------------------------------
+# PASSWORD RESET CONFIRM
+# --------------------------------------------------
 
 @csrf_exempt
 @require_POST
@@ -460,12 +491,17 @@ def password_reset_confirm(request):
         SignatureExpired,
     ):
         return JsonResponse(
-            {"detail": "Reset link is invalid, expired, or already used."},
+            {
+                "detail": (
+                    "Reset link is invalid, expired, or already used."
+                )
+            },
             status=400,
         )
 
     except Exception:
         logger.exception("Unexpected password reset error.")
+
         return JsonResponse(
             {"detail": "Unable to reset password. Please try again."},
             status=500,
