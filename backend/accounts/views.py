@@ -15,6 +15,7 @@ from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
+
 from rest_framework.authtoken.models import Token
 
 from .models import AccountProfile, Company
@@ -280,9 +281,24 @@ def login(request):
             status=400,
         )
 
-    user = User.objects.filter(email__iexact=email).first()
+    # First, search using the email address.
+    user = User.objects.filter(
+        email__iexact=email
+    ).first()
 
+    # If not found, also check the username.
+    if user is None:
+        user = User.objects.filter(
+            username__iexact=email
+        ).first()
+
+    # Check the password against the stored Django password hash.
     if user is None or not user.check_password(password):
+        logger.warning(
+            "Login failed for supplied email: %s",
+            email,
+        )
+
         return JsonResponse(
             {"detail": "Incorrect email or password."},
             status=400,
@@ -295,7 +311,9 @@ def login(request):
         )
 
     if not user.is_superuser:
-        profile, _ = AccountProfile.objects.get_or_create(user=user)
+        profile, _ = AccountProfile.objects.get_or_create(
+            user=user
+        )
 
         if not profile.email_verified:
             return JsonResponse(
