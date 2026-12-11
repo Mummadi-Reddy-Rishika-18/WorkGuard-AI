@@ -391,6 +391,129 @@ def load_all_data():
 # 4. AUTHENTICATION
 # ============================================================
 
+def clear_auth_query_params():
+    """Remove one-time authentication parameters from the browser URL."""
+    try:
+        st.query_params.clear()
+    except Exception:
+        pass
+
+
+def auth_action_screen():
+    """
+    Handle email-verification and password-reset links returned by Django.
+    Returns True when an authentication action is being displayed.
+    """
+    try:
+        action = st.query_params.get("auth_action", "")
+        uid = st.query_params.get("uid", "")
+        token = st.query_params.get("token", "")
+    except Exception:
+        return False
+
+    if not action:
+        return False
+
+    st.markdown(
+        """
+        <div style="text-align:center;padding:30px 0 12px 0">
+            <h1>🛡️ WorkGuard AI</h1>
+            <p style="color:gray">Secure account verification</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if not uid or not token:
+        st.error("This authentication link is incomplete.")
+        if st.button("Back to login", use_container_width=True):
+            clear_auth_query_params()
+            st.rerun()
+        return True
+
+    if action == "verify":
+        st.subheader("Verify your email")
+
+        if st.session_state.get("verification_result") != token:
+            try:
+                result = api_request(
+                    "POST",
+                    "auth/verify-email/",
+                    {"uid": uid, "token": token},
+                )
+                st.session_state.verification_result = token
+                st.success(
+                    result.get(
+                        "message",
+                        "Your email has been verified successfully.",
+                    )
+                )
+                clear_auth_query_params()
+            except Exception as error:
+                st.error(str(error))
+                clear_auth_query_params()
+        else:
+            st.success("Your email has already been verified.")
+
+        st.info("You can now return to the login page.")
+        if st.button("Continue to login", use_container_width=True):
+            st.rerun()
+        return True
+
+    if action == "reset":
+        st.subheader("Create a new password")
+        st.write("Enter your new password below.")
+
+        with st.form("password_reset_confirm_form"):
+            new_password = st.text_input(
+                "New password",
+                type="password",
+            )
+            confirm_password = st.text_input(
+                "Confirm new password",
+                type="password",
+            )
+            reset_confirm = st.form_submit_button(
+                "Update password",
+                use_container_width=True,
+            )
+
+        if reset_confirm:
+            if not new_password:
+                st.error("Enter a new password.")
+            elif new_password != confirm_password:
+                st.error("Passwords do not match.")
+            else:
+                try:
+                    result = api_request(
+                        "POST",
+                        "auth/password-reset-confirm/",
+                        {
+                            "uid": uid,
+                            "token": token,
+                            "password": new_password,
+                        },
+                    )
+                    st.success(
+                        result.get(
+                            "message",
+                            "Your password has been changed successfully.",
+                        )
+                    )
+                    clear_auth_query_params()
+                    st.info("You can now log in using your new password.")
+                except Exception as error:
+                    show_error(error)
+
+        return True
+
+    st.error("This authentication link is not recognised.")
+    if st.button("Back to login", use_container_width=True):
+        clear_auth_query_params()
+        st.rerun()
+    return True
+
+
 def authentication_screen():
     st.markdown(
         """
@@ -501,8 +624,8 @@ def authentication_screen():
                     )
                 )
                 st.info(
-                    "Complete the reset using the link sent by Django. "
-                    "The reset-confirm endpoint is available in the backend."
+                    "If the account exists, check your inbox for the "
+                    "password-reset link."
                 )
             except Exception as error:
                 show_error(error)
@@ -511,7 +634,8 @@ def authentication_screen():
 
 
 if not st.session_state.token:
-    authentication_screen()
+    if not auth_action_screen():
+        authentication_screen()
     st.stop()
 
 
