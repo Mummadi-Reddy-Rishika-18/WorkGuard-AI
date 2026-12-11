@@ -40,6 +40,195 @@ API = f"{API_BASE}/api"
 
 
 # ============================================================
+# WORKGUARD DESIGN SYSTEM
+# ============================================================
+
+st.markdown(
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+
+    :root {
+        --wg-ink: #17251f;
+        --wg-muted: #718078;
+        --wg-paper: #f6f7f2;
+        --wg-panel: #ffffff;
+        --wg-line: #e5e9e2;
+        --wg-green: #c8f169;
+        --wg-green-dark: #263b2f;
+        --wg-soft: #edf3e8;
+    }
+
+    html, body, [class*="css"] {
+        font-family: 'DM Sans', sans-serif;
+        color: var(--wg-ink);
+    }
+    .stApp {
+        background:
+            radial-gradient(circle at 88% 2%, rgba(200,241,105,.13), transparent 25rem),
+            var(--wg-paper);
+    }
+    [data-testid="stHeader"] { background: rgba(246,247,242,.86); }
+    [data-testid="stMainBlockContainer"] {
+        max-width: 1480px;
+        padding-top: 2.1rem;
+        padding-bottom: 3rem;
+    }
+
+    /* Sidebar */
+    [data-testid="stSidebar"] {
+        background: #17251f;
+        border-right: 1px solid rgba(255,255,255,.07);
+    }
+    [data-testid="stSidebar"] > div:first-child { padding-top: 1.5rem; }
+    [data-testid="stSidebar"] * { color: #eaf0e9; }
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
+        color: #a9b8ad;
+    }
+    [data-testid="stSidebar"] [role="radiogroup"] { gap: .35rem; }
+    [data-testid="stSidebar"] [role="radiogroup"] label {
+        border-radius: 10px;
+        padding: .55rem .7rem;
+        transition: background .18s ease;
+    }
+    [data-testid="stSidebar"] [role="radiogroup"] label:hover {
+        background: rgba(255,255,255,.08);
+    }
+    [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {
+        background: rgba(200,241,105,.15);
+        border: 1px solid rgba(200,241,105,.25);
+    }
+    [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p {
+        color: #d8f79b;
+        font-weight: 700;
+    }
+    [data-testid="stSidebar"] hr { border-color: rgba(255,255,255,.12); }
+
+    /* Typography and page hierarchy */
+    h1, h2, h3, h4 {
+        font-family: 'Manrope', sans-serif !important;
+        color: var(--wg-ink) !important;
+        letter-spacing: -.035em;
+    }
+    h1 { font-size: clamp(1.9rem, 3vw, 2.55rem) !important; font-weight: 800 !important; }
+    h2 { font-size: 1.45rem !important; font-weight: 750 !important; }
+    h3 { font-size: 1.08rem !important; font-weight: 750 !important; }
+    [data-testid="stCaptionContainer"] p { color: var(--wg-muted); }
+
+    /* Metric cards */
+    [data-testid="stMetric"] {
+        background: var(--wg-panel);
+        border: 1px solid var(--wg-line);
+        border-radius: 16px;
+        padding: 1.15rem 1.25rem;
+        box-shadow: 0 5px 18px rgba(23,37,31,.035);
+        min-height: 116px;
+    }
+    [data-testid="stMetricLabel"] p {
+        color: var(--wg-muted) !important;
+        font-size: .78rem !important;
+        font-weight: 700 !important;
+        text-transform: uppercase;
+        letter-spacing: .065em;
+    }
+    [data-testid="stMetricValue"] {
+        color: var(--wg-ink) !important;
+        font-family: 'Manrope', sans-serif;
+        font-weight: 800;
+        font-size: 1.9rem;
+    }
+    [data-testid="stMetricDelta"] { font-size: .78rem; }
+
+    /* Inputs and controls */
+    .stTextInput input, .stNumberInput input, .stDateInput input,
+    .stTimeInput input, .stTextArea textarea,
+    [data-baseweb="select"] > div {
+        background: #fff !important;
+        border: 1px solid #dfe6dc !important;
+        border-radius: 10px !important;
+        min-height: 42px;
+    }
+    .stTextInput input:focus, .stNumberInput input:focus,
+    .stTextArea textarea:focus {
+        border-color: #8cab60 !important;
+        box-shadow: 0 0 0 3px rgba(200,241,105,.22) !important;
+    }
+    .stButton > button, .stDownloadButton > button,
+    .stFormSubmitButton > button {
+        border-radius: 10px;
+        min-height: 42px;
+        font-weight: 700;
+        border: 1px solid #dce4d9;
+        transition: transform .15s ease, box-shadow .15s ease;
+    }
+    .stButton > button:hover, .stDownloadButton > button:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 7px 18px rgba(23,37,31,.09);
+        border-color: #a8bf8d;
+    }
+    .stButton > button[kind="primary"],
+    .stFormSubmitButton > button[kind="primary"] {
+        background: var(--wg-green) !important;
+        color: #1b2b20 !important;
+        border: 1px solid var(--wg-green) !important;
+    }
+
+    /* Tabs, tables, expanders and charts */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: .4rem;
+        border-bottom: 1px solid var(--wg-line);
+    }
+    .stTabs [data-baseweb="tab"] {
+        border-radius: 9px 9px 0 0;
+        padding: .7rem 1rem;
+        font-weight: 700;
+    }
+    .stTabs [aria-selected="true"] {
+        color: #263b2f !important;
+        border-bottom: 3px solid #9bc64c !important;
+    }
+    [data-testid="stDataFrame"], [data-testid="stTable"] {
+        border: 1px solid var(--wg-line);
+        border-radius: 13px;
+        overflow: hidden;
+        background: #fff;
+    }
+    [data-testid="stExpander"] {
+        background: #fff;
+        border: 1px solid var(--wg-line);
+        border-radius: 12px;
+    }
+    [data-testid="stAlert"] { border-radius: 11px; }
+    hr { border-color: var(--wg-line) !important; margin: 1.5rem 0 !important; }
+
+    /* Forms and login */
+    [data-testid="stForm"] {
+        background: #fff;
+        border: 1px solid var(--wg-line);
+        border-radius: 15px;
+        padding: 1.1rem 1.25rem;
+    }
+    [data-testid="stPlotlyChart"] {
+        background: #fff;
+        border: 1px solid var(--wg-line);
+        border-radius: 15px;
+        padding: .4rem;
+    }
+    @media (max-width: 760px) {
+        [data-testid="stMainBlockContainer"] {
+            padding: 1.2rem 1rem 2rem;
+        }
+        [data-testid="stMetric"] { padding: .85rem; }
+        [data-testid="stMetricValue"] { font-size: 1.5rem; }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+
+# ============================================================
 # 2. SESSION STATE
 # ============================================================
 
@@ -346,8 +535,24 @@ PAGES = [
 ]
 
 with st.sidebar:
-    st.title("🛡️ WorkGuard AI")
-    st.caption("Workforce Management")
+    st.markdown(
+        """
+        <div style="display:flex;align-items:center;gap:12px;padding:.25rem 0 1rem;">
+          <div style="width:42px;height:42px;border-radius:13px;background:#c8f169;
+                      color:#17251f;display:grid;place-items:center;font-size:1.35rem;
+                      font-weight:900;">W</div>
+          <div>
+            <div style="font-family:Manrope,sans-serif;font-size:1.12rem;
+                        font-weight:800;color:#f4f8f2;letter-spacing:-.04em;">
+              WorkGuard AI
+            </div>
+            <div style="font-size:.68rem;color:#9eafa2;letter-spacing:.09em;
+                        text-transform:uppercase;">People operations</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     user_email = st.session_state.user.get("email", "Signed in")
     st.caption(user_email)
@@ -382,8 +587,33 @@ with st.sidebar:
 
 page = st.session_state.page
 
-st.title(page)
-st.caption("Manage your organization in one place.")
+st.markdown(
+    f"""
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;
+                flex-wrap:wrap;margin:0 0 1.7rem 0;">
+      <div>
+        <div style="font-size:.72rem;font-weight:800;letter-spacing:.13em;
+                    text-transform:uppercase;color:#829087;margin-bottom:.45rem;">
+          WORKFORCE OPERATIONS / {date.today().strftime("%A, %d %B %Y").upper()}
+        </div>
+        <div style="font-family:Manrope,sans-serif;font-size:2.35rem;font-weight:800;
+                    letter-spacing:-.055em;line-height:1.15;color:#17251f;">
+          {page}
+        </div>
+        <div style="font-size:.96rem;color:#718078;margin-top:.45rem;">
+          A clearer view of your people, operations and compliance.
+        </div>
+      </div>
+      <div style="display:inline-flex;align-items:center;gap:.55rem;background:#fff;
+                  border:1px solid #e5e9e2;border-radius:999px;padding:.6rem .9rem;
+                  color:#526357;font-size:.82rem;font-weight:700;">
+        <span style="height:8px;width:8px;border-radius:50%;background:#9bc64c;"></span>
+        Connected workspace
+      </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 # ============================================================
@@ -2312,153 +2542,20 @@ elif page == "Workflow Builder":
 
         st.rerun()
 
-    st.subheader("Workflow Builder")
-
-    st.caption(
-        "Create and run a sequence of supported WorkGuard AI actions. "
-        "This Streamlit version uses an ordered step list."
-    )
-
-    available_steps = {
-        "Refresh Dashboard": "dashboard",
-        "Load HR Analytics": "analytics",
-        "Load Employees": "employees",
-        "Load Attendance": "attendance",
-        "Load Leave Requests": "leaves",
-        "Load Payroll": "payroll",
-        "Load Compliance": "compliance",
-        "Run Record-Risk Detection": "risk",
-    }
-
-    selected_step = st.selectbox(
-        "Choose a workflow step",
-        list(available_steps.keys()),
-    )
-
-    add_col, clear_col = st.columns(2)
-
-    if add_col.button("Add Step", use_container_width=True):
-        st.session_state.workflow_steps.append(
-            {
-                "label": selected_step,
-                "action": available_steps[selected_step],
-            }
-        )
-        st.rerun()
-
-    if clear_col.button("Clear Workflow", use_container_width=True):
-        st.session_state.workflow_steps = []
-        st.session_state.workflow_results = []
-        st.rerun()
-
-    st.divider()
-    st.subheader("Workflow Steps")
-
-    if st.session_state.workflow_steps:
-        for index, step in enumerate(
-            st.session_state.workflow_steps
-        ):
-            left, right = st.columns([5, 1])
-
-            left.write(
-                f'**{index + 1}. {step["label"]}**'
-            )
-
-            if right.button(
-                "Remove",
-                key=f"remove_step_{index}",
-            ):
-                st.session_state.workflow_steps.pop(index)
-                st.rerun()
-
-        if st.button(
-            "▶ Run Workflow",
-            type="primary",
-            use_container_width=True,
-        ):
-            results = []
-
-            progress = st.progress(0)
-            status_box = st.empty()
-
-            total_steps = len(st.session_state.workflow_steps)
-
-            for index, step in enumerate(
-                st.session_state.workflow_steps
-            ):
-                status_box.write(
-                    f'Running step {index + 1}: {step["label"]}'
-                )
-
-                try:
-                    action = step["action"]
-
-                    if action == "risk":
-                        result = api_request(
-                            "GET",
-                            "reports/risk-detection/",
-                        )
-                    else:
-                        endpoint_map = {
-                            "dashboard": "dashboard/stats/",
-                            "analytics": "dashboard/analytics/",
-                            "employees": "employees/",
-                            "attendance": "attendance/",
-                            "leaves": "leaves/",
-                            "payroll": "payroll/",
-                            "compliance": "compliance/",
-                        }
-
-                        result = api_request(
-                            "GET",
-                            endpoint_map[action],
-                        )
-
-                    results.append(
-                        {
-                            "step": step["label"],
-                            "status": "Completed",
-                            "result": result,
-                        }
-                    )
-
-                except Exception as error:
-                    results.append(
-                        {
-                            "step": step["label"],
-                            "status": "Failed",
-                            "result": str(error),
-                        }
-                    )
-
-                progress.progress((index + 1) / total_steps)
-
-            st.session_state.workflow_results = results
-            status_box.success("Workflow execution finished.")
-
-    else:
-        st.info("Add steps to create your workflow.")
-
-    if st.session_state.workflow_results:
-        st.divider()
-        st.subheader("Workflow Execution Results")
-
-        for result in st.session_state.workflow_results:
-            if result["status"] == "Completed":
-                st.success(f'{result["step"]}: Completed')
-            else:
-                st.error(
-                    f'{result["step"]}: {result["result"]}'
-                )
-
-
 # ============================================================
 # 18. FOOTER
 # ============================================================
 
 st.divider()
 
-st.caption(
-    "WorkGuard AI | Streamlit Frontend | Django REST-style API"
+st.markdown(
+    """
+    <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;
+                border-top:1px solid #e5e9e2;padding-top:1rem;margin-top:2rem;
+                color:#829087;font-size:.76rem;">
+      <span><strong style="color:#526357;">WORKGUARD AI</strong> · People operations, made clearer.</span>
+      <span>Secure workspace · Powered by Django</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
-st.caption(f"Backend API: {API_BASE}")
