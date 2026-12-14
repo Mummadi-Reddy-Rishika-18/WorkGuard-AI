@@ -83,7 +83,7 @@ export default function AuthGate({
 
       try {
         const response = await fetch(
-          '/api/dashboard/stats/',
+          '/api/me/',
           {
             method: 'GET',
             headers: {

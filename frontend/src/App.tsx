@@ -1,4 +1,4 @@
-﻿
+
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
   LayoutDashboard, Users, CalendarCheck, Wallet, FileCheck,
@@ -143,6 +143,7 @@ type Page =
   | 'AI Workforce Assistant'
   | 'Workflow Builder'
   | 'Team Management'
+  | 'Employee Portal'
 const API = '/api'
 async function apiFetch(
   url: RequestInfo | URL,
@@ -254,9 +255,12 @@ function Modal({ title, onClose, children }: {
 
 function App() {
   const [page, setPage] = useState<Page>('Dashboard')
+  const [userRole, setUserRole] = useState<'Admin' | 'HR Manager' | 'Employee' | ''>('')
+  const [currentUser, setCurrentUser] = useState<any>(null)
   const [canAccessTeamManagement, setCanAccessTeamManagement] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
   const [editSaving, setEditSaving] = useState(false)
   const [assistantQuestion, setAssistantQuestion] = useState('')
@@ -330,144 +334,85 @@ function App() {
 
   async function loadData() {
     setLoading(true)
-
-    const endpoints = {
-      dashboard: `${API}/dashboard/stats/`,
-      analytics: `${API}/dashboard/analytics/`,
-      employees: `${API}/employees/`,
-      attendance: `${API}/attendance/`,
-      payroll: `${API}/payroll/`,
-      compliance: `${API}/compliance/`,
-      leaves: `${API}/leaves/`,
-    }
-
+    setLoadError('')
     try {
-      const results = await Promise.all(
-        Object.entries(endpoints).map(async ([key, url]) => {
-          try {
-            const response = await apiFetch(url)
-            const responseText = await response.text()
+      const identityResponse = await apiFetch(`${API}/me/`)
+      const identity = await readResponse(identityResponse)
+      if (!identityResponse.ok) throw new Error(identity.detail || 'Unable to load account details.')
 
-            let data: any = {}
-            if (responseText.trim()) {
-              try {
-                data = JSON.parse(responseText)
-              } catch {
-                throw new Error(
-                  `Invalid JSON response: ${responseText.slice(0, 200)}`
-                )
-              }
-            }
+      const role = identity.role as 'Admin' | 'HR Manager' | 'Employee'
+      setUserRole(role)
+      setCurrentUser(identity)
+      setCanAccessTeamManagement(role === 'Admin' || role === 'HR Manager')
 
-            if (!response.ok) {
-              throw new Error(
-                `HTTP ${response.status}: ${
-                  data.detail ||
-                  data.error ||
-                  data.message ||
-                  responseText.slice(0, 200) ||
-                  response.statusText
-                }`
-              )
-            }
-
-            return { key, data, error: null as string | null }
-          } catch (error) {
-            return {
-              key,
-              data: null,
-              error: error instanceof Error ? error.message : String(error),
-            }
+      const endpoints: Record<string, string> = role === 'Employee'
+        ? {
+            employees: `${API}/employees/`,
+            attendance: `${API}/attendance/`,
+            payroll: `${API}/payroll/`,
+            compliance: `${API}/compliance/`,
+            leaves: `${API}/leaves/`,
           }
-        })
-      )
+        : {
+            dashboard: `${API}/dashboard/stats/`,
+            analytics: `${API}/dashboard/analytics/`,
+            employees: `${API}/employees/`,
+            attendance: `${API}/attendance/`,
+            payroll: `${API}/payroll/`,
+            compliance: `${API}/compliance/`,
+            leaves: `${API}/leaves/`,
+          }
 
-      const getData = (key: string): any =>
-        results.find(item => item.key === key)?.data
-
-      const dashboardData = getData('dashboard')
-      const analyticsData = getData('analytics')
-      const employeeData = getData('employees')
+      const results = await Promise.all(Object.entries(endpoints).map(async ([key, url]) => {
+        try {
+          const response = await apiFetch(url)
+          const data = await readResponse(response)
+          if (!response.ok) throw new Error(data.detail || data.error || `HTTP ${response.status}`)
+          return { key, data, error: null as string | null }
+        } catch (error) {
+          return { key, data: null, error: error instanceof Error ? error.message : String(error) }
+        }
+      }))
+      const getData = (key: string): any => results.find(item => item.key === key)?.data
+      if (role === 'Employee') {
+        const ownEmployee = getData('employees')?.employees?.[0] || identity.employee
+        if (ownEmployee) setEmployees([ownEmployee])
+        setPage('Employee Portal')
+      } else {
+        const dashboardData = getData('dashboard')
+        const analyticsData = getData('analytics')
+        if (dashboardData) setDashboard(dashboardData)
+        if (analyticsData) setMonthlyAnalytics({ attendance_trends: analyticsData.attendance_trends || [], payroll_trends: analyticsData.payroll_trends || [] })
+      }
       const attendanceData = getData('attendance')
       const payrollData = getData('payroll')
       const complianceData = getData('compliance')
       const leaveData = getData('leaves')
-
-      if (dashboardData) setDashboard(dashboardData)
-
-      if (analyticsData) {
-        setMonthlyAnalytics({
-          attendance_trends: analyticsData.attendance_trends || [],
-          payroll_trends: analyticsData.payroll_trends || [],
-        })
-      }
-
-      if (employeeData) setEmployees(employeeData.employees || [])
       if (attendanceData) setAttendance(attendanceData.attendance || [])
       if (payrollData) setPayroll(payrollData.payroll || [])
       if (complianceData) setDocuments(complianceData.documents || [])
       if (leaveData) setLeaves(leaveData.leaves || [])
-
-      const failures = results.filter(item => item.error)
-
-      if (failures.length > 0) {
-        const errorMessage = failures
-          .map(item => `${item.key}: ${item.error}`)
-          .join('\n\n')
-
-        console.error('WorkGuard AI API loading errors:', failures)
-        alert(`Some WorkGuard AI data could not load:\n\n${errorMessage}`)
+      if (role === 'Employee' && identity.employee?.id) {
+        setLeaveForm(previous => ({ ...previous, employee_id: String(identity.employee.id) }))
       }
+      const failures = results.filter(item => item.error)
+      if (failures.length) console.error('WorkGuard AI data-loading errors:', failures)
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : String(error)
-
       console.error('WorkGuard AI data-loading error:', error)
-      alert(`WorkGuard AI could not load its data.\n\n${message}`)
+      setLoadError(error instanceof Error ? error.message : 'WorkGuard AI could not load your account.')
     } finally {
       setLoading(false)
     }
   }
 
   useEffect(() => {
-    loadData()
-  }, [])
-
-  // The team endpoint applies the backend's Admin / HR Manager permission check.
-  // Only show Team Management when that endpoint confirms access.
-  useEffect(() => {
-    let cancelled = false
-
-    async function checkTeamManagementAccess() {
-      if (!sessionStorage.getItem('workguard_token')) {
-        setCanAccessTeamManagement(false)
-        return
-      }
-
-      try {
-        const response = await apiFetch(`${API}/auth/team/`)
-        if (!cancelled) {
-          setCanAccessTeamManagement(response.ok)
-        }
-      } catch {
-        if (!cancelled) {
-          setCanAccessTeamManagement(false)
-        }
-      }
-    }
-
-    void checkTeamManagementAccess()
-
-    return () => {
-      cancelled = true
-    }
+    void loadData()
   }, [])
 
   useEffect(() => {
-    if (page === 'Team Management' && !canAccessTeamManagement) {
-      setPage('Dashboard')
-    }
-  }, [page, canAccessTeamManagement])
+    if (userRole === 'Employee' && page !== 'Employee Portal') setPage('Employee Portal')
+    if (userRole && userRole !== 'Employee' && page === 'Employee Portal') setPage('Dashboard')
+  }, [userRole, page])
 
   async function runRiskDetection() {
     setRiskLoading(true)
@@ -1538,6 +1483,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     { name: 'AI Workforce Assistant', icon: Bot },
     { name: 'Workflow Builder', icon: Workflow },
     { name: 'Team Management', icon: Users },
+    { name: 'Employee Portal', icon: LayoutDashboard },
   ]
 
   const cardStyle = 'bg-white rounded-xl border border-gray-200 p-5 shadow-sm'
@@ -1598,6 +1544,28 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     )
   }
 
+  // Do not render company navigation or dashboard content until the role is known.
+  if (!userRole) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+        <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600 text-white">
+            <CheckCircle size={26} />
+          </div>
+          <h1 className="text-xl font-bold text-gray-900">WorkGuard AI</h1>
+          {loading ? (
+            <p className="mt-3 text-sm text-gray-500">Verifying your account and loading your workspace…</p>
+          ) : (
+            <>
+              <p className="mt-3 text-sm text-red-600">{loadError || 'Your account workspace could not be loaded.'}</p>
+              <button type="button" onClick={() => void loadData()} className="mt-5 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">Try again</button>
+            </>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 text-gray-800">
       <div className="flex min-h-screen">
@@ -1620,7 +1588,13 @@ async function handleLeaveDelete(leave: LeaveRequest) {
             </p>
 
             <nav className="space-y-1">
-              {navigation.filter(item => item.name !== 'Team Management' || canAccessTeamManagement).map(item => {
+              {navigation.filter(item => {
+                if (userRole === 'Employee') return item.name === 'Employee Portal'
+                if (item.name === 'Employee Portal') return false
+                if (item.name === 'Team Management' && !canAccessTeamManagement) return false
+                if (userRole === 'HR Manager' && ['AI Workforce Assistant', 'Workflow Builder', 'Record-Risk Detection'].includes(item.name)) return false
+                return true
+              }).map(item => {
                 const Icon = item.icon
 
                 return (
@@ -1769,6 +1743,46 @@ async function handleLeaveDelete(leave: LeaveRequest) {
           </header>
 
           <div className="p-5 md:p-8">
+
+            {/* EMPLOYEE SELF-SERVICE PORTAL */}
+            {page === 'Employee Portal' && userRole === 'Employee' && (
+              <div className="space-y-6">
+                <div>
+                  <h1 className="text-2xl font-bold text-gray-900">Welcome, {currentUser?.employee?.full_name || currentUser?.user?.name || 'Employee'}</h1>
+                  <p className="mt-1 text-sm text-gray-500">Your personal WorkGuard workspace.</p>
+                </div>
+                <section className={`${cardStyle} grid gap-4 md:grid-cols-2`}>
+                  <div><p className="text-xs uppercase tracking-wide text-gray-500">Employee ID</p><p className="mt-1 font-semibold">{currentUser?.employee?.employee_id || '-'}</p></div>
+                  <div><p className="text-xs uppercase tracking-wide text-gray-500">Department</p><p className="mt-1 font-semibold">{currentUser?.employee?.department || '-'}</p></div>
+                  <div><p className="text-xs uppercase tracking-wide text-gray-500">Designation</p><p className="mt-1 font-semibold">{currentUser?.employee?.designation || '-'}</p></div>
+                  <div><p className="text-xs uppercase tracking-wide text-gray-500">Email</p><p className="mt-1 font-semibold">{currentUser?.employee?.email || currentUser?.user?.email || '-'}</p></div>
+                  <div><p className="text-xs uppercase tracking-wide text-gray-500">Joining Date</p><p className="mt-1 font-semibold">{currentUser?.employee?.joining_date || '-'}</p></div>
+                  <div><p className="text-xs uppercase tracking-wide text-gray-500">Employment Status</p><div className="mt-1"><Status value={currentUser?.employee?.status || 'Active'} /></div></div>
+                </section>
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <SummaryCard title="Attendance Records" value={attendance.length} subtitle="Your attendance history" icon={CalendarCheck} color="bg-blue-100 text-blue-700" />
+                  <SummaryCard title="Payslips" value={payroll.length} subtitle="Your payroll records" icon={Wallet} color="bg-green-100 text-green-700" />
+                  <SummaryCard title="My Documents" value={documents.length} subtitle="Your compliance documents" icon={FileCheck} color="bg-purple-100 text-purple-700" />
+                  <SummaryCard title="Leave Requests" value={leaves.length} subtitle="Your submitted requests" icon={Clock} color="bg-yellow-100 text-yellow-700" />
+                </div>
+                <section className={cardStyle}>
+                  <div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">My Leave Requests</h2><button className={primaryButton} onClick={() => { setLeaveForm({ ...initialLeaveForm, employee_id: String(currentUser?.employee?.id || employees[0]?.id || '') }); setShowLeaveModal(true) }}><Plus size={16}/> Apply for Leave</button></div>
+                  <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="p-3">Type</th><th className="p-3">From</th><th className="p-3">To</th><th className="p-3">Days</th><th className="p-3">Status</th></tr></thead><tbody className="divide-y">{leaves.map(item => <tr key={item.id}><td className="p-3">{item.leave_type}</td><td className="p-3">{item.start_date}</td><td className="p-3">{item.end_date}</td><td className="p-3">{item.total_days}</td><td className="p-3"><Status value={item.status}/></td></tr>)}{leaves.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-gray-500">No leave requests yet.</td></tr>}</tbody></table></div>
+                </section>
+                <section className={cardStyle}>
+                  <h2 className="mb-4 font-semibold">My Attendance</h2>
+                  <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="p-3">Date</th><th className="p-3">Check In</th><th className="p-3">Check Out</th><th className="p-3">Status</th></tr></thead><tbody className="divide-y">{attendance.map(item => <tr key={item.id}><td className="p-3">{item.date}</td><td className="p-3">{item.check_in || '-'}</td><td className="p-3">{item.check_out || '-'}</td><td className="p-3"><Status value={item.status}/></td></tr>)}{attendance.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-gray-500">No attendance records yet.</td></tr>}</tbody></table></div>
+                </section>
+                <section className={cardStyle}>
+                  <h2 className="mb-4 font-semibold">My Payslips</h2>
+                  <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="p-3">Period</th><th className="p-3">Net Salary</th><th className="p-3">Status</th><th className="p-3">Payslip</th></tr></thead><tbody className="divide-y">{payroll.map(item => <tr key={item.id}><td className="p-3">{item.month}/{item.year}</td><td className="p-3">{money(item.net_salary)}</td><td className="p-3"><Status value={item.status}/></td><td className="p-3"><button type="button" onClick={() => downloadSalarySlip(item)} className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600 hover:text-blue-800"><Download size={15}/> Download</button></td></tr>)}{payroll.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-gray-500">No payslips available yet.</td></tr>}</tbody></table></div>
+                </section>
+                <section className={cardStyle}>
+                  <h2 className="mb-4 font-semibold">My Compliance Documents</h2>
+                  <div className="space-y-3">{documents.map(doc => <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 border-b pb-3"><div><p className="font-medium">{doc.document_name || doc.document_type}</p><p className="text-xs text-gray-500">{doc.document_type} · Expires {doc.expiry_date || 'Not specified'}</p></div><Status value={doc.status}/></div>)}{documents.length === 0 && <p className="text-sm text-gray-500">No documents available.</p>}</div>
+                </section>
+              </div>
+            )}
 
             {/* DASHBOARD */}
             {page === 'Dashboard' && (
@@ -3505,7 +3519,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
           }}
         >
           <form onSubmit={handleLeaveSubmit} className="space-y-4">
-            <div>
+            {userRole !== 'Employee' && <div>
               <label className="mb-1.5 block text-sm font-medium">Employee</label>
               <select
                 required
@@ -3520,7 +3534,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
 
             <div>
               <label className="mb-1.5 block text-sm font-medium">Leave Type</label>

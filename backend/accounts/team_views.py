@@ -69,14 +69,17 @@ def team_members(request):
 
     membership = _membership(request)
 
-    if membership is None:
+    if membership is not None:
+        company = membership.company
+        current_role = membership.role
+    elif getattr(request, "company_role", None) == CompanyMembership.ROLE_ADMIN:
+        company = request.company
+        current_role = CompanyMembership.ROLE_ADMIN
+    else:
         return JsonResponse(
             {"detail": "An active company membership is required."},
             status=403
         )
-
-    company = membership.company
-    current_role = membership.role
 
     # -------------------------
     # GET: List company accounts

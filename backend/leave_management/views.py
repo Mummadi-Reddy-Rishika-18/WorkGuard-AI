@@ -104,6 +104,8 @@ def leave_create(request):
         body = json.loads(request.body)
 
         employee_id = body.get('employee_id')
+        if getattr(request, 'company_role', None) == 'Employee':
+            employee_id = request.employee.pk
         leave_type = body.get('leave_type')
         start_date = body.get('start_date')
         end_date = body.get('end_date')

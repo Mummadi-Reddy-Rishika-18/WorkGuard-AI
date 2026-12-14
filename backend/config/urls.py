@@ -4,6 +4,7 @@ from django.urls import path, include
 from django.http import JsonResponse
 
 from compliance.views import compliance_document_file
+from accounts.profile_views import current_user
 
 
 def custom_404(request, exception):
@@ -35,6 +36,7 @@ urlpatterns = [
     ),
 
     path("api/auth/", include("accounts.urls")),
+    path("api/me/", current_user, name="current_user"),
     
     path("api/dashboard/", include("dashboard.urls")),
     path("api/employees/", include("employees.urls")),
