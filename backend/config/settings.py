@@ -21,7 +21,7 @@ ALLOWED_HOSTS = [
     host.strip()
     for host in os.environ.get(
         "DJANGO_ALLOWED_HOSTS",
-        "localhost,127.0.0.1",
+        "localhost,127.0.0.1,workguard-ai.onrender.com",
     ).split(",")
     if host.strip()
 ]
@@ -168,7 +168,11 @@ STORAGES = {
 
 FRONTEND_URL = os.environ.get(
     "FRONTEND_URL",
-    "http://localhost:5173",
+    (
+        "http://localhost:8501"
+        if DEBUG
+        else "https://workguard-ai-ha8bux6926ymmmq6rlqqpc.streamlit.app"
+    ),
 ).strip().rstrip("/")
 
 CORS_ALLOWED_ORIGINS = [
@@ -184,7 +188,7 @@ CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
         "CSRF_TRUSTED_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173",
+        "",
     ).split(",")
     if origin.strip()
 ]

@@ -5,15 +5,14 @@ from django.core.cache import cache
 from django.http import JsonResponse
 from rest_framework.authtoken.models import Token
 
-from .models import Company
+from .models import Company, CompanyMembership
 from .tenant import (
     set_current_company_id,
     reset_current_company_id,
 )
 
-
 class RequireApiTokenMiddleware:
-    """Authenticate API requests and enforce company isolation."""
+    """Authenticate API requests and attach company membership."""
 
     PUBLIC_PREFIXES = ("/api/auth/",)
 
@@ -88,7 +87,6 @@ class RequireApiTokenMiddleware:
         if not request.path.startswith("/api/"):
             return self.get_response(request)
 
-        # Allow browser preflight requests.
         if request.method == "OPTIONS":
             return self.get_response(request)
 
@@ -161,24 +159,54 @@ class RequireApiTokenMiddleware:
                     status=403,
                 )
 
-        company = Company.objects.filter(
-            owner=user
-        ).first()
+        # Find the user's company membership.
+        membership = (
+            CompanyMembership.objects
+            .select_related("company")
+            .filter(user=user)
+            .first()
+        )
 
-        if company is None:
-            return JsonResponse(
-                {
-                    "detail": (
-                        "No company workspace is assigned to this account. "
-                        "Contact support."
-                    )
-                },
-                status=403,
-            )
+        if membership is not None:
+            if not membership.is_active:
+                return JsonResponse(
+                    {
+                        "detail": (
+                            "Your company account is inactive. "
+                            "Contact your company administrator."
+                        )
+                    },
+                    status=403,
+                )
+
+            company = membership.company
+            company_role = membership.role
+
+        else:
+            # Temporary compatibility for existing company owners
+            # until the membership migration has been applied.
+            company = Company.objects.filter(
+                owner=user
+            ).first()
+
+            if company is None:
+                return JsonResponse(
+                    {
+                        "detail": (
+                            "No company workspace is assigned to this account. "
+                            "Contact your company administrator."
+                        )
+                    },
+                    status=403,
+                )
+
+            company_role = CompanyMembership.ROLE_ADMIN
 
         request.user = user
         request.auth = token
         request.company = company
+        request.company_membership = membership
+        request.company_role = company_role
 
         context_token = set_current_company_id(company.pk)
 

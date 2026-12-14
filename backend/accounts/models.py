@@ -1,3 +1,4 @@
+
 from django.conf import settings
 from django.db import models
 
@@ -6,7 +7,7 @@ class AccountProfile(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
-        related_name='account_profile',
+        related_name="account_profile",
     )
     email_verified = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -16,15 +17,57 @@ class AccountProfile(models.Model):
 
 
 class Company(models.Model):
-    """A private workspace owned by one registered WorkGuard account."""
+    """A private company workspace."""
 
     name = models.CharField(max_length=150)
     owner = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
-        related_name='workguard_company',
+        related_name="workguard_company",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return self.name
+
+
+class CompanyMembership(models.Model):
+    ROLE_ADMIN = "Admin"
+    ROLE_HR = "HR Manager"
+    ROLE_EMPLOYEE = "Employee"
+
+    ROLE_CHOICES = [
+        (ROLE_ADMIN, "Admin"),
+        (ROLE_HR, "HR Manager"),
+        (ROLE_EMPLOYEE, "Employee"),
+    ]
+
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name="memberships",
+    )
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="company_membership",
+    )
+    role = models.CharField(
+        max_length=20,
+        choices=ROLE_CHOICES,
+        default=ROLE_EMPLOYEE,
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "user"],
+                name="unique_company_membership",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} - {self.company} - {self.role}"
