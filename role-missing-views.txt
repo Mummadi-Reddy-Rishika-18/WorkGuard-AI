@@ -1,0 +1,852 @@
+﻿========== EMPLOYEE VIEWS ==========
+import json
+
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.shortcuts import get_object_or_404
+
+from .models import Employee
+
+
+def employee_list(request):
+    if request.method != 'GET':
+        return JsonResponse({'error': 'Only GET method is allowed'}, status=405)
+
+    employees = Employee.objects.all().order_by('id')
+
+    data = []
+
+    for employee in employees:
+        data.append({
+            'id': employee.id,
+            'employee_id': employee.employee_id,
+            'full_name': employee.full_name,
+            'email': employee.email,
+            'phone': employee.phone,
+            'department': employee.department,
+            'designation': employee.designation,
+            'joining_date': employee.joining_date.isoformat() if employee.joining_date else '',
+            'monthly_salary': str(employee.monthly_salary),
+            'status': employee.status,
+        })
+
+    return JsonResponse({'employees': data})
+
+
+@csrf_exempt
+def employee_create(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Only POST method is allowed'}, status=405)
+
+    try:
+        body = json.loads(request.body)
+
+        required_fields = [
+            'employee_id',
+            'full_name',
+            'email',
+            'phone',
+            'department',
+            'designation',
+            'joining_date',
+            'monthly_salary'
+        ]
+
+        for field in required_fields:
+            if not body.get(field):
+                return JsonResponse(
+                    {'error': f'{field} is required'},
+                    status=400
+                )
+
+        employee = Employee.objects.create(
+            employee_id=body['employee_id'],
+            full_name=body['full_name'],
+            email=body['email'],
+            phone=body['phone'],
+            department=body['department'],
+            designation=body['designation'],
+            joining_date=body['joining_date'],
+            monthly_salary=body['monthly_salary'],
+            status=body.get('status', 'Active')
+        )
+
+        return JsonResponse({
+            'message': 'Employee created successfully',
+            'id': employee.id
+        }, status=201)
+
+    except Exception as error:
+        return JsonResponse({'error': str(error)}, status=400)
+
+
+@csrf_exempt
+def employee_update(request, employee_id):
+    if request.method not in ['PUT', 'PATCH', 'POST']:
+        return JsonResponse(
+            {'error': 'Only PUT, PATCH or POST methods are allowed'},
+            status=405
+        )
+
+    employee = get_object_or_404(Employee, id=employee_id)
+
+    try:
+        body = json.loads(request.body)
+
+        editable_fields = [
+            'employee_id',
+            'full_name',
+            'email',
+            'phone',
+            'department',
+            'designation',
+            'joining_date',
+            'monthly_salary',
+            'status'
+        ]
+
+        for field in editable_fields:
+            if field in body:
+                setattr(employee, field, body[field])
+
+        employee.save()
+
+        return JsonResponse({
+            'message': 'Employee updated successfully',
+            'id': employee.id
+        })
+
+    except Exception as error:
+        return JsonResponse({'error': str(error)}, status=400)
+
+
+@csrf_exempt
+def employee_delete(request, employee_id):
+    if request.method != 'DELETE':
+        return JsonResponse(
+            {'error': 'Only DELETE method is allowed'},
+            status=405
+        )
+
+    employee = get_object_or_404(Employee, id=employee_id)
+    employee.delete()
+
+    return JsonResponse({
+        'message': 'Employee deleted successfully'
+    })
+========== ATTENDANCE VIEWS ==========
+
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from employees.models import Employee
+from .models import Attendance
+from django.db import IntegrityError
+from django.shortcuts import get_object_or_404
+import json
+
+
+def attendance_list(request):
+    records = Attendance.objects.select_related(
+        'employee'
+    ).all().order_by('-date', '-id')
+
+    data = []
+
+    for record in records:
+        data.append({
+            'id': record.id,
+            'employee_id': record.employee.employee_id,
+            'employee_name': record.employee.full_name,
+            'date': record.date.isoformat(),
+            'check_in': record.check_in.strftime('%H:%M') if record.check_in else '',
+            'check_out': record.check_out.strftime('%H:%M') if record.check_out else '',
+            'status': record.status,
+            'remarks': record.remarks,
+        })
+
+    return JsonResponse({'attendance': data})
+
+
+@csrf_exempt
+def attendance_create(request):
+    if request.method != 'POST':
+        return JsonResponse(
+            {'error': 'Only POST method is allowed'},
+            status=405
+        )
+
+    try:
+        body = json.loads(request.body)
+
+        employee_id = body.get('employee_id')
+        attendance_date = body.get('date')
+
+        if not employee_id or not attendance_date:
+            return JsonResponse(
+                {'error': 'Employee and date are required'},
+                status=400
+            )
+
+        try:
+            employee = Employee.objects.get(
+                employee_id=employee_id
+            )
+        except Employee.DoesNotExist:
+            return JsonResponse(
+                {'error': 'Employee not found'},
+                status=404
+            )
+
+        existing_record = Attendance.objects.filter(
+            employee=employee,
+            date=attendance_date
+        ).first()
+
+        if existing_record:
+            return JsonResponse({
+                'error': (
+                    f'Attendance already marked for '
+                    f'{employee.full_name} on {attendance_date}. '
+                    'Please use the existing record.'
+                )
+            }, status=409)
+
+        record = Attendance.objects.create(
+            employee=employee,
+            date=attendance_date,
+            check_in=body.get('check_in') or None,
+            check_out=body.get('check_out') or None,
+            status=body.get('status', 'Present'),
+            remarks=body.get('remarks', '')
+        )
+
+        return JsonResponse({
+            'message': 'Attendance recorded successfully',
+            'id': record.id
+        }, status=201)
+
+    except IntegrityError:
+        return JsonResponse({
+            'error': 'Attendance already exists for this employee and date.'
+        }, status=409)
+
+    except json.JSONDecodeError:
+        return JsonResponse(
+            {'error': 'Invalid JSON data'},
+            status=400
+        )
+
+    except Exception as error:
+        return JsonResponse(
+            {'error': str(error)},
+            status=400
+        )
+
+
+@csrf_exempt
+def attendance_update(request, pk):
+    if request.method != 'POST':
+        return JsonResponse(
+            {'error': 'Only POST method is allowed'},
+            status=405
+        )
+
+    try:
+        body = json.loads(request.body)
+
+        record = get_object_or_404(Attendance, pk=pk)
+
+        employee_id = body.get(
+            'employee_id',
+            record.employee.employee_id
+        )
+        attendance_date = body.get(
+            'date',
+            record.date.isoformat()
+        )
+
+        if not employee_id or not attendance_date:
+            return JsonResponse(
+                {'error': 'Employee and date are required'},
+                status=400
+            )
+
+        try:
+            employee = Employee.objects.get(
+                employee_id=employee_id
+            )
+        except Employee.DoesNotExist:
+            return JsonResponse(
+                {'error': 'Employee not found'},
+                status=404
+            )
+
+        # Prevent conflicts with another attendance record
+        duplicate = Attendance.objects.filter(
+            employee=employee,
+            date=attendance_date
+        ).exclude(pk=record.pk).exists()
+
+        if duplicate:
+            return JsonResponse({
+                'error': (
+                    f'Attendance already exists for '
+                    f'{employee.full_name} on {attendance_date}.'
+                )
+            }, status=409)
+
+        record.employee = employee
+        record.date = attendance_date
+        record.check_in = body.get('check_in') or None
+        record.check_out = body.get('check_out') or None
+        record.status = body.get('status', record.status)
+        record.remarks = body.get('remarks', record.remarks)
+
+        record.save()
+
+        return JsonResponse({
+            'message': 'Attendance updated successfully',
+            'id': record.id
+        })
+
+    except Attendance.DoesNotExist:
+        return JsonResponse(
+            {'error': 'Attendance record not found'},
+            status=404
+        )
+
+    except IntegrityError:
+        return JsonResponse({
+            'error': 'Attendance already exists for this employee and date.'
+        }, status=409)
+
+    except json.JSONDecodeError:
+        return JsonResponse(
+            {'error': 'Invalid JSON data'},
+            status=400
+        )
+
+    except Exception as error:
+        return JsonResponse(
+            {'error': str(error)},
+            status=400
+        )
+@csrf_exempt
+def attendance_delete(request, pk):
+    if request.method != 'POST':
+        return JsonResponse({
+            'error': 'Only POST method is allowed'
+        }, status=405)
+
+    record = get_object_or_404(Attendance, pk=pk)
+    record.delete()
+
+    return JsonResponse({
+        'message': 'Attendance record deleted successfully'
+    })
+========== PAYROLL VIEWS ==========
+
+import json
+from decimal import Decimal, InvalidOperation
+
+from django.http import JsonResponse, HttpResponse
+from django.shortcuts import get_object_or_404
+from django.views.decorators.csrf import csrf_exempt
+from django.db import IntegrityError
+
+from employees.models import Employee
+from .models import Payroll
+
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
+
+
+def error_response(message, status=400):
+    return JsonResponse({'error': message}, status=status)
+
+
+def parse_salary(value, field_name):
+    try:
+        amount = Decimal(str(value))
+        if not amount.is_finite() or amount < 0:
+            raise ValueError(f'{field_name} must be a non-negative number')
+        return amount
+    except (InvalidOperation, TypeError):
+        raise ValueError(f'Invalid {field_name}')
+
+
+def validate_month_year(month, year):
+    month = int(month)
+    year = int(year)
+
+    if month < 1 or month > 12:
+        raise ValueError('Month must be between 1 and 12')
+
+    if year < 2000 or year > 2100:
+        raise ValueError('Enter a valid year between 2000 and 2100')
+
+    return month, year
+
+
+def payroll_list(request):
+    if request.method != 'GET':
+        return error_response('Only GET allowed', 405)
+
+    records = Payroll.objects.select_related('employee').all()
+
+    data = []
+
+    for record in records:
+        data.append({
+            'id': record.id,
+            'employee_id': record.employee.employee_id,
+            'employee_name': record.employee.full_name,
+            'department': record.employee.department,
+            'month': record.month,
+            'year': record.year,
+            'basic_salary': str(record.basic_salary),
+            'allowances': str(record.allowances),
+            'deductions': str(record.deductions),
+            'net_salary': str(record.net_salary),
+            'status': record.status,
+        })
+
+    return JsonResponse({'payroll': data})
+
+
+@csrf_exempt
+def payroll_create(request):
+    if request.method != 'POST':
+        return error_response('Only POST allowed', 405)
+
+    try:
+        body = json.loads(request.body)
+
+        employee_id = body.get('employee_id')
+        if not employee_id:
+            return error_response('Employee ID is required')
+
+        employee = Employee.objects.filter(
+            employee_id=employee_id
+        ).first()
+
+        if not employee:
+            return error_response('Employee not found', 404)
+
+        month, year = validate_month_year(
+            body.get('month'),
+            body.get('year')
+        )
+
+        basic_salary = parse_salary(
+            body.get('basic_salary'),
+            'Basic salary'
+        )
+
+        allowances = parse_salary(
+            body.get('allowances', 0),
+            'Allowances'
+        )
+
+        deductions = parse_salary(
+            body.get('deductions', 0),
+            'Deductions'
+        )
+
+        if deductions > basic_salary + allowances:
+            return error_response(
+                'Deductions cannot exceed basic salary plus allowances'
+            )
+
+        payroll = Payroll.objects.create(
+            employee=employee,
+            month=month,
+            year=year,
+            basic_salary=basic_salary,
+            allowances=allowances,
+            deductions=deductions,
+            status='Pending'
+        )
+
+        return JsonResponse({
+            'message': 'Payroll created successfully',
+            'id': payroll.id,
+            'net_salary': str(payroll.net_salary)
+        }, status=201)
+
+    except (KeyError, ValueError, InvalidOperation, TypeError) as error:
+        return error_response(str(error))
+
+    except IntegrityError:
+        return error_response(
+            'Payroll already exists for this employee and month'
+        )
+
+
+@csrf_exempt
+def payroll_update(request, payroll_id):
+    if request.method != 'PUT':
+        return error_response('Only PUT allowed', 405)
+
+    payroll = get_object_or_404(Payroll, id=payroll_id)
+
+    if payroll.status == 'Paid':
+        return error_response(
+            'Paid payroll records cannot be edited'
+        )
+
+    try:
+        body = json.loads(request.body)
+
+        if 'employee_id' in body:
+            employee = Employee.objects.filter(
+                employee_id=body['employee_id']
+            ).first()
+
+            if not employee:
+                return error_response('Employee not found', 404)
+
+            payroll.employee = employee
+
+        month = body.get('month', payroll.month)
+        year = body.get('year', payroll.year)
+
+        payroll.month, payroll.year = validate_month_year(
+            month, year
+        )
+
+        for field in ['basic_salary', 'allowances', 'deductions']:
+            if field in body:
+                setattr(
+                    payroll,
+                    field,
+                    parse_salary(body[field], field.replace('_', ' ').title())
+                )
+
+        if payroll.deductions > payroll.basic_salary + payroll.allowances:
+            return error_response(
+                'Deductions cannot exceed basic salary plus allowances'
+            )
+
+        payroll.save()
+
+        return JsonResponse({
+            'message': 'Payroll updated successfully',
+            'net_salary': str(payroll.net_salary)
+        })
+
+    except (KeyError, ValueError, InvalidOperation, TypeError) as error:
+        return error_response(str(error))
+
+    except IntegrityError:
+        return error_response(
+            'Payroll already exists for this employee and month'
+        )
+
+
+@csrf_exempt
+def payroll_mark_paid(request, payroll_id):
+    if request.method != 'POST':
+        return error_response('Only POST allowed', 405)
+
+    payroll = get_object_or_404(Payroll, id=payroll_id)
+
+    if payroll.status == 'Paid':
+        return error_response('Payroll is already marked as paid')
+
+    payroll.status = 'Paid'
+    payroll.save()
+
+    return JsonResponse({
+        'message': 'Payroll marked as paid successfully'
+    })
+
+
+@csrf_exempt
+def payroll_delete(request, payroll_id):
+    if request.method != 'DELETE':
+        return error_response('Only DELETE allowed', 405)
+
+    payroll = get_object_or_404(Payroll, id=payroll_id)
+
+    payroll.delete()
+
+    return JsonResponse({
+        'message': 'Payroll deleted successfully'
+    })
+
+
+def payroll_salary_slip(request, payroll_id):
+    payroll = get_object_or_404(
+        Payroll.objects.select_related('employee'),
+        id=payroll_id
+    )
+
+    response = HttpResponse(content_type='application/pdf')
+    response['Content-Disposition'] = (
+        f'attachment; filename="salary_slip_{payroll.employee.employee_id}_'
+        f'{payroll.month}_{payroll.year}.pdf"'
+    )
+
+    pdf = canvas.Canvas(response, pagesize=A4)
+    width, height = A4
+
+    pdf.setTitle('WorkGuard AI Salary Slip')
+
+    pdf.setFont('Helvetica-Bold', 20)
+    pdf.drawString(50, height - 60, 'WORKGUARD AI')
+
+    pdf.setFont('Helvetica-Bold', 15)
+    pdf.drawString(50, height - 100, 'SALARY SLIP')
+
+    pdf.setFont('Helvetica', 11)
+
+    y = height - 145
+
+    details = [
+        ('Employee Name', payroll.employee.full_name),
+        ('Employee ID', payroll.employee.employee_id),
+        ('Department', payroll.employee.department),
+        ('Designation', payroll.employee.designation),
+        ('Salary Month', f'{payroll.month}/{payroll.year}'),
+        ('Payment Status', payroll.status),
+    ]
+
+    for label, value in details:
+        pdf.drawString(50, y, f'{label}: {value}')
+        y -= 25
+
+    y -= 15
+    pdf.setFont('Helvetica-Bold', 12)
+    pdf.drawString(50, y, 'SALARY BREAKDOWN')
+
+    y -= 30
+    pdf.setFont('Helvetica', 11)
+
+    amounts = [
+        ('Basic Salary', payroll.basic_salary),
+        ('Allowances', payroll.allowances),
+        ('Deductions', payroll.deductions),
+    ]
+
+    for label, amount in amounts:
+        pdf.drawString(50, y, label)
+        pdf.drawRightString(width - 50, y, f'INR {amount:,.2f}')
+        y -= 25
+
+    y -= 10
+    pdf.line(50, y, width - 50, y)
+    y -= 30
+
+    pdf.setFont('Helvetica-Bold', 14)
+    pdf.drawString(50, y, 'NET SALARY')
+    pdf.drawRightString(
+        width - 50,
+        y,
+        f'INR {payroll.net_salary:,.2f}'
+    )
+
+    y -= 60
+    pdf.setFont('Helvetica-Oblique', 9)
+    pdf.drawString(50, y, 'Generated by WorkGuard AI')
+
+    pdf.save()
+
+    return response
+========== COMPLIANCE VIEWS ==========
+
+import json
+
+from django.core import signing
+from django.http import JsonResponse, FileResponse, Http404
+from django.urls import reverse
+from django.views.decorators.csrf import csrf_exempt
+from django.core.files.storage import default_storage
+
+from employees.models import Employee
+from .models import ComplianceDocument
+
+
+def compliance_list(request):
+    documents = ComplianceDocument.objects.select_related('employee').all()
+
+    data = []
+
+    for doc in documents:
+        data.append({
+            'id': doc.id,
+            'employee_id': doc.employee.employee_id,
+            'employee_name': doc.employee.full_name,
+            'document_type': doc.document_type,
+            'document_name': doc.document_name,
+            'document_file': (
+                request.build_absolute_uri(
+                    reverse('compliance_document_file', kwargs={'document_id': doc.id})
+                    + '?sig='
+                    + signing.dumps(
+                        {'document_id': doc.id, 'company_id': request.company.id},
+                        salt='workguard-private-document',
+                    )
+                ) if doc.document_file else ''
+            ),
+            'issue_date': doc.issue_date.isoformat() if doc.issue_date else '',
+            'expiry_date': doc.expiry_date.isoformat() if doc.expiry_date else '',
+            'status': doc.status,
+            'notes': doc.notes,
+        })
+
+    return JsonResponse({'documents': data})
+
+
+@csrf_exempt
+def compliance_create(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Only POST method is allowed'}, status=405)
+
+    try:
+        employee = Employee.objects.get(
+            employee_id=request.POST.get('employee_id')
+        )
+
+        document = ComplianceDocument(
+            employee=employee,
+            document_type=request.POST.get('document_type'),
+            document_name=request.POST.get('document_name'),
+            issue_date=request.POST.get('issue_date') or None,
+            expiry_date=request.POST.get('expiry_date') or None,
+            notes=request.POST.get('notes', ''),
+            document_file=request.FILES.get('document_file')
+        )
+
+        document.save()
+
+        return JsonResponse({
+            'message': 'Compliance document uploaded successfully',
+            'id': document.id,
+            'status': document.status
+        }, status=201)
+
+    except Employee.DoesNotExist:
+        return JsonResponse({'error': 'Employee not found'}, status=404)
+
+    except Exception as error:
+        return JsonResponse({'error': str(error)}, status=400)
+
+
+@csrf_exempt
+def compliance_update(request, document_id):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Only POST method is allowed'}, status=405)
+
+    try:
+        document = ComplianceDocument.objects.get(id=document_id)
+
+        employee_id = request.POST.get('employee_id')
+        if employee_id:
+            document.employee = Employee.objects.get(employee_id=employee_id)
+
+        if 'document_type' in request.POST:
+            document.document_type = request.POST.get('document_type')
+
+        if 'document_name' in request.POST:
+            document.document_name = request.POST.get('document_name')
+
+        if 'issue_date' in request.POST:
+            document.issue_date = request.POST.get('issue_date') or None
+
+        if 'expiry_date' in request.POST:
+            document.expiry_date = request.POST.get('expiry_date') or None
+
+        if 'notes' in request.POST:
+            document.notes = request.POST.get('notes')
+
+        new_file = request.FILES.get('document_file')
+
+        if new_file:
+            if document.document_file:
+                default_storage.delete(document.document_file.name)
+
+            document.document_file = new_file
+
+        document.save()
+
+        return JsonResponse({
+            'message': 'Document updated successfully',
+            'status': document.status
+        })
+
+    except ComplianceDocument.DoesNotExist:
+        return JsonResponse({'error': 'Document not found'}, status=404)
+
+    except Employee.DoesNotExist:
+        return JsonResponse({'error': 'Employee not found'}, status=404)
+
+    except Exception as error:
+        return JsonResponse({'error': str(error)}, status=400)
+
+
+@csrf_exempt
+def compliance_delete(request, document_id):
+    if request.method != 'DELETE':
+        return JsonResponse({'error': 'Only DELETE method is allowed'}, status=405)
+
+    try:
+        document = ComplianceDocument.objects.get(id=document_id)
+
+        if document.document_file:
+            default_storage.delete(document.document_file.name)
+
+        document.delete()
+
+        return JsonResponse({
+            'message': 'Document deleted successfully'
+        })
+
+    except ComplianceDocument.DoesNotExist:
+        return JsonResponse({'error': 'Document not found'}, status=404)
+
+    except Exception as error:
+        return JsonResponse({'error': str(error)}, status=400)
+
+
+
+def compliance_document_file(request, document_id):
+    """
+    Serve a compliance file only through a signed, short-lived URL.
+    The signature binds the document to the company that requested the link.
+    """
+    signature = request.GET.get("sig", "")
+    try:
+        payload = signing.loads(
+            signature,
+            salt="workguard-private-document",
+            max_age=10 * 60,
+        )
+        if int(payload.get("document_id")) != int(document_id):
+            raise signing.BadSignature("Document mismatch")
+        company_id = int(payload.get("company_id"))
+    except (signing.BadSignature, signing.SignatureExpired, TypeError, ValueError):
+        raise Http404("Document link is invalid or expired.")
+
+    document = ComplianceDocument._base_manager.filter(
+        pk=document_id,
+        employee__company_id=company_id,
+    ).select_related("employee").first()
+
+    if document is None or not document.document_file:
+        raise Http404("Document not found.")
+
+    try:
+        document.document_file.open("rb")
+    except (FileNotFoundError, OSError):
+        raise Http404("Document file is unavailable.")
+
+    response = FileResponse(
+        document.document_file,
+        content_type="application/octet-stream",
+    )
+    response["Content-Disposition"] = (
+        f'inline; filename="{document.document_file.name.split("/")[-1]}"'
+    )
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
