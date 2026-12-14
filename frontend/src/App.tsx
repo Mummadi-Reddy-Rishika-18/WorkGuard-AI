@@ -12,6 +12,7 @@ import {
 } from 'recharts'
 import { Workflow } from 'lucide-react'
 import WorkflowBuilder from './WorkflowBuilder'
+import TeamManagement from './TeamManagement'
 interface Employee {
   id: number
   employee_id: string
@@ -141,6 +142,7 @@ type Page =
   | 'Record-Risk Detection'
   | 'AI Workforce Assistant'
   | 'Workflow Builder'
+  | 'Team Management'
 const API = '/api'
 async function apiFetch(
   url: RequestInfo | URL,
@@ -252,6 +254,7 @@ function Modal({ title, onClose, children }: {
 
 function App() {
   const [page, setPage] = useState<Page>('Dashboard')
+  const [canAccessTeamManagement, setCanAccessTeamManagement] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -429,6 +432,42 @@ function App() {
   useEffect(() => {
     loadData()
   }, [])
+
+  // The team endpoint applies the backend's Admin / HR Manager permission check.
+  // Only show Team Management when that endpoint confirms access.
+  useEffect(() => {
+    let cancelled = false
+
+    async function checkTeamManagementAccess() {
+      if (!sessionStorage.getItem('workguard_token')) {
+        setCanAccessTeamManagement(false)
+        return
+      }
+
+      try {
+        const response = await apiFetch(`${API}/auth/team/`)
+        if (!cancelled) {
+          setCanAccessTeamManagement(response.ok)
+        }
+      } catch {
+        if (!cancelled) {
+          setCanAccessTeamManagement(false)
+        }
+      }
+    }
+
+    void checkTeamManagementAccess()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (page === 'Team Management' && !canAccessTeamManagement) {
+      setPage('Dashboard')
+    }
+  }, [page, canAccessTeamManagement])
 
   async function runRiskDetection() {
     setRiskLoading(true)
@@ -1498,6 +1537,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     { name: 'Record-Risk Detection', icon: AlertTriangle },
     { name: 'AI Workforce Assistant', icon: Bot },
     { name: 'Workflow Builder', icon: Workflow },
+    { name: 'Team Management', icon: Users },
   ]
 
   const cardStyle = 'bg-white rounded-xl border border-gray-200 p-5 shadow-sm'
@@ -1580,7 +1620,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
             </p>
 
             <nav className="space-y-1">
-              {navigation.map(item => {
+              {navigation.filter(item => item.name !== 'Team Management' || canAccessTeamManagement).map(item => {
                 const Icon = item.icon
 
                 return (
@@ -3450,6 +3490,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
             )}      
           </div>
             {page === 'Workflow Builder' && <WorkflowBuilder />}
+            {page === 'Team Management' && canAccessTeamManagement && <TeamManagement />}
 
         </main>
       </div>

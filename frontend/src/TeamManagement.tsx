@@ -1,0 +1,413 @@
+
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+} from 'react'
+
+type Member = {
+  id: number
+  name: string
+  email: string
+  role: string
+  active: boolean
+  created_at: string
+}
+
+type TeamRole = 'Admin' | 'HR Manager' | 'Employee'
+
+type TeamResponse = {
+  current_role: TeamRole
+  members: Member[]
+}
+
+export default function TeamManagement() {
+  const [members, setMembers] = useState<Member[]>([])
+  const [currentRole, setCurrentRole] = useState<TeamRole | ''>('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [temporaryPassword, setTemporaryPassword] = useState('')
+  const [copyMessage, setCopyMessage] = useState('')
+
+  const [form, setForm] = useState({
+    name: '',
+    email: '',
+    role: 'Employee',
+    employee_id: '',
+  })
+
+  const request = useCallback(
+    async (method: string, body?: unknown) => {
+      const token = sessionStorage.getItem('workguard_token') || ''
+
+      const response = await fetch('/api/auth/team/', {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Token ${token}`,
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      })
+
+      const data = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail ||
+          data.error ||
+          `Request failed (${response.status})`
+        )
+      }
+
+      return data
+    },
+    []
+  )
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+
+    try {
+      const data: TeamResponse = await request('GET')
+
+      setMembers(data.members || [])
+      setCurrentRole(data.current_role || '')
+    } catch (e) {
+      setMembers([])
+      setCurrentRole('')
+
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Unable to load team accounts.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [request])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const isAdmin = currentRole === 'Admin'
+  const isHRManager = currentRole === 'HR Manager'
+  const canManageTeam = isAdmin || isHRManager
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (!canManageTeam) {
+      setError('You do not have permission to create team accounts.')
+      return
+    }
+
+    if (form.role === 'HR Manager' && !isAdmin) {
+      setError('Only Admin can create HR Manager accounts.')
+      return
+    }
+
+    setSaving(true)
+    setError('')
+    setMessage('')
+    setTemporaryPassword('')
+    setCopyMessage('')
+
+    try {
+      const data = await request('POST', form)
+
+      setMessage(data.message || 'Account created successfully.')
+      setTemporaryPassword(data.temporary_password || '')
+
+      setForm({
+        name: '',
+        email: '',
+        role: 'Employee',
+        employee_id: '',
+      })
+
+      await load()
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Unable to create account.'
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function copyPassword() {
+    try {
+      await navigator.clipboard.writeText(temporaryPassword)
+      setCopyMessage('Password copied successfully.')
+    } catch {
+      setCopyMessage(
+        'Copy failed. Please select and copy the password manually.'
+      )
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+
+      {/* Page heading */}
+      <div>
+        <h2 className="text-xl font-bold text-gray-900">
+          Team Management
+        </h2>
+
+        <p className="mt-1 text-sm text-gray-500">
+          Create and view accounts in your company workspace.
+        </p>
+
+        {currentRole && (
+          <p className="mt-2 text-sm text-blue-700">
+            Logged in as: <strong>{currentRole}</strong>
+          </p>
+        )}
+      </div>
+
+      {/* Error message */}
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {/* Success message */}
+      {message && (
+        <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+          {message}
+        </div>
+      )}
+
+      {/* Temporary password */}
+      {temporaryPassword && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4">
+          <p className="text-sm font-semibold text-amber-900">
+            Temporary password — copy it now
+          </p>
+
+          <code className="mt-2 block break-all text-base">
+            {temporaryPassword}
+          </code>
+
+          <p className="mt-2 text-xs text-amber-800">
+            This password is displayed only once.
+            Share it securely with the new user.
+          </p>
+
+          <button
+            type="button"
+            onClick={() => void copyPassword()}
+            className="mt-3 rounded-lg bg-amber-800 px-3 py-2 text-sm text-white"
+          >
+            Copy password
+          </button>
+
+          {copyMessage && (
+            <p className="mt-2 text-xs text-amber-900">
+              {copyMessage}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Create account form */}
+      {canManageTeam && (
+        <form
+          onSubmit={submit}
+          className="grid gap-3 rounded-xl border bg-white p-5 md:grid-cols-2"
+        >
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              Full name
+            </label>
+
+            <input
+              required
+              value={form.name}
+              onChange={e =>
+                setForm({ ...form, name: e.target.value })
+              }
+              placeholder="Enter full name"
+              className="w-full rounded-lg border p-2.5"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              Email address
+            </label>
+
+            <input
+              required
+              type="email"
+              value={form.email}
+              onChange={e =>
+                setForm({ ...form, email: e.target.value })
+              }
+              placeholder="Enter email address"
+              className="w-full rounded-lg border p-2.5"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              Role
+            </label>
+
+            <select
+              value={form.role}
+              onChange={e =>
+                setForm({
+                  ...form,
+                  role: e.target.value,
+                  employee_id: '',
+                })
+              }
+              className="w-full rounded-lg border p-2.5"
+            >
+              <option value="Employee">
+                Employee
+              </option>
+
+              {isAdmin && (
+                <option value="HR Manager">
+                  HR Manager
+                </option>
+              )}
+            </select>
+
+            {isHRManager && (
+              <p className="mt-1 text-xs text-gray-500">
+                HR Managers can create Employee accounts only.
+              </p>
+            )}
+          </div>
+
+          {form.role === 'Employee' && (
+            <div>
+              <label className="mb-1 block text-sm font-medium">
+                Existing Employee ID
+              </label>
+
+              <input
+                required
+                value={form.employee_id}
+                onChange={e =>
+                  setForm({
+                    ...form,
+                    employee_id: e.target.value,
+                  })
+                }
+                placeholder="e.g. WG001"
+                className="w-full rounded-lg border p-2.5"
+              />
+
+              <p className="mt-1 text-xs text-gray-500">
+                The email must match that employee's existing record.
+              </p>
+            </div>
+          )}
+
+          <div className="md:col-span-2">
+            <button
+              type="submit"
+              disabled={saving || loading}
+              className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {saving ? 'Creating...' : 'Create account'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Company accounts */}
+      <section className="overflow-hidden rounded-xl border bg-white">
+
+        <div className="flex items-center justify-between border-b p-4">
+          <h3 className="font-semibold">
+            Company accounts
+          </h3>
+
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            className="rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50"
+          >
+            {loading ? 'Loading...' : 'Refresh'}
+          </button>
+        </div>
+
+        {loading ? (
+          <p className="p-5 text-sm text-gray-500">
+            Loading team...
+          </p>
+        ) : error && members.length === 0 ? (
+          <p className="p-5 text-sm text-gray-500">
+            Unable to load team accounts.
+          </p>
+        ) : members.length === 0 ? (
+          <p className="p-5 text-sm text-gray-500">
+            No team accounts found.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+
+              <thead className="bg-gray-50 text-gray-500">
+                <tr>
+                  <th className="p-3">Name</th>
+                  <th className="p-3">Email</th>
+                  <th className="p-3">Role</th>
+                  <th className="p-3">Status</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {members.map(member => (
+                  <tr key={member.id} className="border-t">
+
+                    <td className="p-3 font-medium">
+                      {member.name}
+                    </td>
+
+                    <td className="p-3">
+                      {member.email}
+                    </td>
+
+                    <td className="p-3">
+                      {member.role}
+                    </td>
+
+                    <td className="p-3">
+                      <span
+                        className={
+                          member.active
+                            ? 'text-green-600'
+                            : 'text-red-600'
+                        }
+                      >
+                        {member.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+
+                  </tr>
+                ))}
+              </tbody>
+
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
