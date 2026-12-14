@@ -347,18 +347,16 @@ function App() {
 
       const endpoints: Record<string, string> = role === 'Employee'
         ? {
-            employees: `${API}/employees/`,
             attendance: `${API}/attendance/`,
-            payroll: `${API}/payroll/`,
+            payroll: `${API}/payroll/my/`,
             compliance: `${API}/compliance/`,
             leaves: `${API}/leaves/`,
           }
         : {
             dashboard: `${API}/dashboard/stats/`,
             analytics: `${API}/dashboard/analytics/`,
-            employees: `${API}/employees/`,
             attendance: `${API}/attendance/`,
-            payroll: `${API}/payroll/`,
+            payroll: `${API}/payroll/my/`,
             compliance: `${API}/compliance/`,
             leaves: `${API}/leaves/`,
           }
@@ -375,7 +373,7 @@ function App() {
       }))
       const getData = (key: string): any => results.find(item => item.key === key)?.data
       if (role === 'Employee') {
-        const ownEmployee = getData('employees')?.employees?.[0] || identity.employee
+        const ownEmployee = identity.employee
         if (ownEmployee) setEmployees([ownEmployee])
         setPage('Employee Portal')
       } else {

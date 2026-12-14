@@ -67,6 +67,36 @@ def payroll_list(request):
     return JsonResponse({'payroll': data})
 
 
+def my_payroll_list(request):
+    """Return payslips belonging only to the authenticated employee."""
+    if request.method != 'GET':
+        return error_response('Only GET allowed', 405)
+
+    employee = getattr(request, 'employee', None)
+    if employee is None:
+        return error_response('Employee account required', 403)
+
+    records = Payroll.objects.select_related('employee').filter(
+        employee_id=employee.pk
+    ).order_by('-year', '-month', '-id')
+
+    data = [{
+        'id': record.id,
+        'employee_id': record.employee.employee_id,
+        'employee_name': record.employee.full_name,
+        'department': record.employee.department,
+        'month': record.month,
+        'year': record.year,
+        'basic_salary': str(record.basic_salary),
+        'allowances': str(record.allowances),
+        'deductions': str(record.deductions),
+        'net_salary': str(record.net_salary),
+        'status': record.status,
+    } for record in records]
+
+    return JsonResponse({'payroll': data})
+
+
 @csrf_exempt
 def payroll_create(request):
     if request.method != 'POST':

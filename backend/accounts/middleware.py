@@ -23,8 +23,8 @@ class RequireApiTokenMiddleware:
         "/api/auth/password-reset-confirm/",
     }
     RATE_LIMIT_WINDOW = 60
-    AUTH_RATE_LIMIT = 10
-    API_RATE_LIMIT = 120
+    AUTH_RATE_LIMIT = 20
+    API_RATE_LIMIT = 300
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -51,14 +51,12 @@ class RequireApiTokenMiddleware:
     def employee_route_allowed(path, method):
         if path == "/api/me/":
             return method == "GET"
-        if path == "/api/employees/":
-            return method == "GET"
         if path in ("/api/attendance/", "/api/leaves/"):
             return method == "GET"
         # Employees may submit leave requests, but attendance is managed by HR.
         if path == "/api/leaves/create/":
             return method == "POST"
-        if path == "/api/payroll/" or path == "/api/compliance/":
+        if path == "/api/payroll/my/" or path == "/api/compliance/":
             return method == "GET"
         if path.startswith("/api/payroll/salary-slip/"):
             return method == "GET"
@@ -121,6 +119,9 @@ class RequireApiTokenMiddleware:
                 "/api/reports/risk-detection/",
             }:
                 return JsonResponse({"detail": "This feature is available to Admin accounts only."}, status=403)
+
+            if request.path == "/api/auth/logout/":
+                return self.get_response(request)
 
             if role == CompanyMembership.ROLE_EMPLOYEE:
                 employee = Employee.objects.filter(company=company, email__iexact=user.email).first()
