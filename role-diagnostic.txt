@@ -1,0 +1,1519 @@
+﻿========== APP START ==========
+
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  LayoutDashboard, Users, CalendarCheck, Wallet, FileCheck,
+  Search, Bell, Menu, Plus, CheckCircle, Clock, AlertTriangle,
+  X, Upload, ExternalLink, Pencil, Trash2, RefreshCw, Download,
+  FileSpreadsheet, Bot, Send, Sparkles, BarChart3
+} from 'lucide-react'
+import {
+  ResponsiveContainer, LineChart, Line, XAxis, YAxis,
+  CartesianGrid, Tooltip, Legend, BarChart, Bar
+} from 'recharts'
+import { Workflow } from 'lucide-react'
+import WorkflowBuilder from './WorkflowBuilder'
+import TeamManagement from './TeamManagement'
+interface Employee {
+  id: number
+  employee_id: string
+  full_name: string
+  email: string
+  phone: string
+  department: string
+  designation: string
+  joining_date: string
+  monthly_salary: string
+  status: string
+}
+
+interface AttendanceRecord {
+  id: number
+  employee_id: string
+  employee_name: string
+  date: string
+  check_in: string
+  check_out: string
+  status: string
+  remarks: string
+}
+
+interface PayrollRecord {
+  id: number
+  employee_id: string
+  employee_name: string
+  department: string
+  month: number
+  year: number
+  basic_salary: string
+  allowances: string
+  deductions: string
+  net_salary: string
+  status: string
+}
+
+interface ComplianceDocument {
+  id: number
+  employee_id: string
+  employee_name: string
+  document_type: string
+  document_name: string
+  document_file: string
+  issue_date: string
+  expiry_date: string
+  status: string
+  notes: string
+}
+interface LeaveRequest {
+  id: number
+  employee_id: string
+  employee_name: string
+  leave_type: string
+  start_date: string
+  end_date: string
+  total_days: number
+  reason: string
+  status: string
+  manager_remarks: string
+  created_at: string
+}
+interface NotificationItem {
+  id: string
+  title: string
+  message: string
+  page: Page
+  level: 'danger' | 'warning' | 'info'
+  savedAt?: string
+}
+
+interface AttendanceTrend {
+  month: string
+  present: number
+  absent: number
+  total: number
+}
+
+interface PayrollTrend {
+  month: string
+  paid_amount: number
+  pending_amount: number
+  total_amount: number
+}
+
+interface MonthlyAnalyticsData {
+  attendance_trends: AttendanceTrend[]
+  payroll_trends: PayrollTrend[]
+}
+
+interface DashboardData {
+  employees: { total: number; active: number }
+  attendance: { present_today: number; absent_today: number }
+  payroll: { total_records: number; pending: number; paid: number }
+  compliance: { valid: number; expiring_soon: number; expired: number }
+}
+
+interface RiskItem {
+  id: number
+  category: string
+  employee_id: string
+  employee_name: string
+  severity: 'High' | 'Medium' | 'Low'
+  title: string
+  description: string
+  recommendation: string
+}
+
+interface RiskDetectionData {
+  total_risks: number
+  high: number
+  medium: number
+  low: number
+}
+
+type Page =
+  | 'Dashboard'
+  | 'HR Analytics'
+  | 'Employees'
+  | 'Attendance'
+  | 'Leave'
+  | 'Payroll'
+  | 'Compliance'
+  | 'Notification History'
+  | 'Reports'
+  | 'Record-Risk Detection'
+  | 'AI Workforce Assistant'
+  | 'Workflow Builder'
+  | 'Team Management'
+const API = '/api'
+async function apiFetch(
+  url: RequestInfo | URL,
+  options: RequestInit = {}
+): Promise<Response> {
+  const token = sessionStorage.getItem('workguard_token')
+
+  const headers = new Headers(options.headers)
+
+  if (token) {
+    headers.set('Authorization', `Token ${token}`)
+  }
+
+  return fetch(url, {
+    ...options,
+    headers,
+  })
+}
+
+const initialEmployeeForm = {
+  employee_id: '',
+  full_name: '',
+  email: '',
+  phone: '',
+  department: '',
+  designation: '',
+  joining_date: '',
+  monthly_salary: '',
+  status: 'Active',
+}
+
+const initialAttendanceForm = {
+  employee_id: '',
+  date: new Date().toISOString().slice(0, 10),
+  check_in: '',
+  check_out: '',
+  status: 'Present',
+  remarks: '',
+}
+
+
+const initialLeaveForm = {
+  employee_id: '',
+  leave_type: 'Casual',
+  start_date: '',
+  end_date: '',
+  reason: '',
+}
+const initialComplianceForm = {
+  employee_id: '',
+  document_type: 'Employment Agreement',
+  document_name: '',
+  issue_date: '',
+  expiry_date: '',
+  notes: '',
+  document_file: null as File | null,
+}
+
+const initialPayrollForm = {
+  employee_id: '',
+  month: String(new Date().getMonth() + 1),
+  year: String(new Date().getFullYear()),
+  basic_salary: '',
+  allowances: '0',
+  deductions: '0',
+}
+
+const money = (value: string | number) =>
+  '₹' + Number(value || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+
+async function readResponse(response: Response) {
+  const text = await response.text()
+  if (!text) return {}
+
+  try {
+    return JSON.parse(text)
+  } catch {
+    return { error: text }
+  }
+}
+
+
+function Modal({ title, onClose, children }: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white shadow-xl">
+        <div className="sticky top-0 flex items-center justify-between border-b bg-white px-6 py-4">
+          <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+          >
+            <X size={20} />
+          </button>
+        </div>
+        <div className="p-6">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+function App() {
+  const [page, setPage] = useState<Page>('Dashboard')
+  const [canAccessTeamManagement, setCanAccessTeamManagement] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [editSaving, setEditSaving] = useState(false)
+  const [assistantQuestion, setAssistantQuestion] = useState('')
+  const [assistantAnswer, setAssistantAnswer] = useState('')
+  const [assistantLoading, setAssistantLoading] = useState(false)
+
+  const [riskItems, setRiskItems] = useState<RiskItem[]>([])
+  const [riskSummary, setRiskSummary] = useState<RiskDetectionData>({
+    total_risks: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+  })
+  const [riskLoading, setRiskLoading] = useState(false)
+  const [riskError, setRiskError] = useState('')
+
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null)
+  const [monthlyAnalytics, setMonthlyAnalytics] = useState<MonthlyAnalyticsData>({
+    attendance_trends: [],
+    payroll_trends: [],
+  })
+  const [employees, setEmployees] = useState<Employee[]>([])
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([])
+  const [leaves, setLeaves] = useState<LeaveRequest[]>([])
+  const [showLeaveModal, setShowLeaveModal] = useState(false)
+  const [leaveForm, setLeaveForm] = useState(initialLeaveForm)
+  const [payroll, setPayroll] = useState<PayrollRecord[]>([])
+  const [documents, setDocuments] = useState<ComplianceDocument[]>([])
+  const [showNotifications, setShowNotifications] = useState(false)
+  const [notificationHistory, setNotificationHistory] = useState<NotificationItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('workguard_notification_history')
+      return saved ? JSON.parse(saved) as NotificationItem[] : []
+    } catch {
+      return []
+    }
+  })
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('workguard_read_notifications')
+      return saved ? JSON.parse(saved) as string[] : []
+    } catch {
+      return []
+    }
+  })
+
+  const [employeeSearch, setEmployeeSearch] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState('All')
+  const [employeeStatusFilter, setEmployeeStatusFilter] = useState('All')
+  const [complianceSearch, setComplianceSearch] = useState('')
+  const [notificationStatusFilter, setNotificationStatusFilter] = useState<'All' | 'Unread' | 'Read'>('All')
+  const [notificationCategoryFilter, setNotificationCategoryFilter] = useState<'All' | 'Attendance' | 'Leave' | 'Payroll' | 'Compliance'>('All')
+  const [notificationSearch, setNotificationSearch] = useState('')
+
+  const [showEmployeeModal, setShowEmployeeModal] = useState(false)
+  const [showAttendanceModal, setShowAttendanceModal] = useState(false)
+  const [showComplianceModal, setShowComplianceModal] = useState(false)
+  const [showPayrollModal, setShowPayrollModal] = useState(false)
+
+  const [employeeForm, setEmployeeForm] = useState(initialEmployeeForm)
+  const [attendanceForm, setAttendanceForm] = useState(initialAttendanceForm)
+  const [editAttendanceForm, setEditAttendanceForm] = useState(initialAttendanceForm)
+  const [complianceForm, setComplianceForm] = useState(initialComplianceForm)
+  const [payrollForm, setPayrollForm] = useState(initialPayrollForm)
+
+  const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
+  const [editingAttendance, setEditingAttendance] = useState<AttendanceRecord | null>(null)
+  const [editingDocument, setEditingDocument] = useState<ComplianceDocument | null>(null)
+  const [editingPayroll, setEditingPayroll] = useState<PayrollRecord | null>(null)
+  const [editComplianceForm, setEditComplianceForm] = useState(initialComplianceForm)
+
+  async function loadData() {
+    setLoading(true)
+
+    const endpoints = {
+      dashboard: `${API}/dashboard/stats/`,
+      analytics: `${API}/dashboard/analytics/`,
+      employees: `${API}/employees/`,
+      attendance: `${API}/attendance/`,
+      payroll: `${API}/payroll/`,
+      compliance: `${API}/compliance/`,
+      leaves: `${API}/leaves/`,
+    }
+
+    try {
+      const results = await Promise.all(
+        Object.entries(endpoints).map(async ([key, url]) => {
+          try {
+            const response = await apiFetch(url)
+            const responseText = await response.text()
+
+            let data: any = {}
+            if (responseText.trim()) {
+              try {
+                data = JSON.parse(responseText)
+              } catch {
+                throw new Error(
+                  `Invalid JSON response: ${responseText.slice(0, 200)}`
+                )
+              }
+            }
+
+            if (!response.ok) {
+              throw new Error(
+                `HTTP ${response.status}: ${
+                  data.detail ||
+                  data.error ||
+                  data.message ||
+                  responseText.slice(0, 200) ||
+                  response.statusText
+                }`
+              )
+            }
+
+            return { key, data, error: null as string | null }
+          } catch (error) {
+            return {
+              key,
+              data: null,
+              error: error instanceof Error ? error.message : String(error),
+            }
+          }
+        })
+      )
+
+      const getData = (key: string): any =>
+        results.find(item => item.key === key)?.data
+
+      const dashboardData = getData('dashboard')
+      const analyticsData = getData('analytics')
+      const employeeData = getData('employees')
+      const attendanceData = getData('attendance')
+      const payrollData = getData('payroll')
+      const complianceData = getData('compliance')
+      const leaveData = getData('leaves')
+
+      if (dashboardData) setDashboard(dashboardData)
+
+      if (analyticsData) {
+        setMonthlyAnalytics({
+          attendance_trends: analyticsData.attendance_trends || [],
+          payroll_trends: analyticsData.payroll_trends || [],
+        })
+      }
+
+      if (employeeData) setEmployees(employeeData.employees || [])
+      if (attendanceData) setAttendance(attendanceData.attendance || [])
+      if (payrollData) setPayroll(payrollData.payroll || [])
+      if (complianceData) setDocuments(complianceData.documents || [])
+      if (leaveData) setLeaves(leaveData.leaves || [])
+
+      const failures = results.filter(item => item.error)
+
+      if (failures.length > 0) {
+        const errorMessage = failures
+          .map(item => `${item.key}: ${item.error}`)
+          .join('\n\n')
+
+        console.error('WorkGuard AI API loading errors:', failures)
+        alert(`Some WorkGuard AI data could not load:\n\n${errorMessage}`)
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error)
+
+      console.error('WorkGuard AI data-loading error:', error)
+      alert(`WorkGuard AI could not load its data.\n\n${message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [])
+
+  // The team endpoint applies the backend's Admin / HR Manager permission check.
+  // Only show Team Management when that endpoint confirms access.
+  useEffect(() => {
+    let cancelled = false
+
+    async function checkTeamManagementAccess() {
+      if (!sessionStorage.getItem('workguard_token')) {
+        setCanAccessTeamManagement(false)
+        return
+      }
+
+      try {
+        const response = await apiFetch(`${API}/auth/team/`)
+        if (!cancelled) {
+          setCanAccessTeamManagement(response.ok)
+        }
+      } catch {
+        if (!cancelled) {
+          setCanAccessTeamManagement(false)
+        }
+      }
+    }
+
+    void checkTeamManagementAccess()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (page === 'Team Management' && !canAccessTeamManagement) {
+      setPage('Dashboard')
+    }
+  }, [page, canAccessTeamManagement])
+
+  async function runRiskDetection() {
+    setRiskLoading(true)
+    setRiskError('')
+
+    try {
+      const response = await apiFetch(`${API}/reports/risk-detection/`)
+      const result = await readResponse(response)
+
+      if (!response.ok || result.success === false) {
+        throw new Error(result.error || 'Unable to run record-risk detection.')
+      }
+
+      setRiskItems(result.risks || [])
+      setRiskSummary(result.summary || {
+        total_risks: 0,
+        high: 0,
+        medium: 0,
+        low: 0,
+      })
+    } catch (error) {
+      setRiskError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load risk detection results.'
+      )
+    } finally {
+      setRiskLoading(false)
+    }
+  }
+========== TEAM VIEWS ==========
+
+import json
+import secrets
+import string
+
+from rest_framework.authtoken.models import Token
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+from django.db import IntegrityError, transaction
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_http_methods
+
+from employees.models import Employee
+from .models import AccountProfile, CompanyMembership
+
+
+User = get_user_model()
+
+
+def _membership(request):
+    """Return the authenticated user's active company membership."""
+
+    user = request.user
+
+    # Support DRF token authentication from the frontend.
+    if not user.is_authenticated:
+        auth_header = request.headers.get("Authorization", "")
+        parts = auth_header.split()
+
+        if len(parts) != 2 or parts[0].lower() != "token":
+            return None
+
+        try:
+            token = Token.objects.select_related("user").get(
+                key=parts[1]
+            )
+            user = token.user
+
+        except Token.DoesNotExist:
+            return None
+
+    return (
+        CompanyMembership.objects
+        .select_related("company", "user")
+        .filter(user=user, is_active=True)
+        .first()
+    )
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def team_members(request):
+    """
+    List or create accounts inside the authenticated user's company.
+
+    Admin:
+        Can view team accounts.
+        Can create Employee and HR Manager accounts.
+
+    HR Manager:
+        Can view team accounts.
+        Can create Employee accounts only.
+
+    Employee:
+        Cannot view or create team accounts.
+    """
+
+    membership = _membership(request)
+
+    if membership is None:
+        return JsonResponse(
+            {"detail": "An active company membership is required."},
+            status=403
+        )
+
+    company = membership.company
+    current_role = membership.role
+
+    # -------------------------
+    # GET: List company accounts
+    # -------------------------
+    if request.method == "GET":
+
+        if current_role not in (
+            CompanyMembership.ROLE_ADMIN,
+            CompanyMembership.ROLE_HR
+        ):
+            return JsonResponse(
+                {
+                    "detail": (
+                        "Only Admin and HR Manager can view team accounts."
+                    )
+                },
+                status=403
+            )
+
+        rows = (
+            CompanyMembership.objects
+            .filter(company=company)
+            .select_related("user")
+            .order_by("created_at")
+        )
+
+        members = []
+
+        for row in rows:
+            members.append({
+                "id": row.pk,
+                "name": (
+                    row.user.get_full_name()
+                    or row.user.email
+                    or row.user.username
+                ),
+                "email": row.user.email,
+                "role": row.role,
+                "active": row.is_active,
+                "created_at": row.created_at.isoformat(),
+            })
+
+        return JsonResponse({
+            "current_role": current_role,
+            "members": members,
+        })
+
+    # -------------------------
+    # POST: Create a team account
+    # -------------------------
+    if current_role not in (
+        CompanyMembership.ROLE_ADMIN,
+        CompanyMembership.ROLE_HR
+    ):
+        return JsonResponse(
+            {
+                "detail": (
+                    "You do not have permission to create team accounts."
+                )
+            },
+            status=403
+        )
+
+    try:
+        payload = json.loads(request.body or b"{}")
+
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse(
+            {"detail": "Send valid JSON."},
+            status=400
+        )
+
+    if not isinstance(payload, dict):
+        return JsonResponse(
+            {"detail": "The request must contain a JSON object."},
+            status=400
+        )
+
+    name = str(payload.get("name", "")).strip()
+    email = str(payload.get("email", "")).strip().lower()
+    role = str(payload.get("role", "")).strip()
+    employee_code = str(payload.get("employee_id", "")).strip()
+
+    # HR Managers can create Employees only.
+    allowed_roles = {
+        CompanyMembership.ROLE_EMPLOYEE
+    }
+
+    # Only Admins can create HR Managers.
+    if current_role == CompanyMembership.ROLE_ADMIN:
+        allowed_roles.add(CompanyMembership.ROLE_HR)
+
+    if role not in allowed_roles:
+        return JsonResponse(
+            {
+                "detail": (
+                    "Admins can create HR Manager or Employee accounts. "
+                    "HR Managers can create Employee accounts only."
+                )
+            },
+            status=403
+        )
+
+    if not name or not email:
+        return JsonResponse(
+            {"detail": "Name and email are required."},
+            status=400
+        )
+
+    try:
+        validate_email(email)
+
+    except ValidationError:
+        return JsonResponse(
+            {"detail": "Enter a valid email address."},
+            status=400
+        )
+
+    # Prevent duplicate accounts.
+    if (
+        User.objects.filter(email__iexact=email).exists()
+        or User.objects.filter(username__iexact=email).exists()
+    ):
+        return JsonResponse(
+            {"detail": "An account with this email already exists."},
+            status=400
+        )
+
+    # Employee accounts must be linked to an existing employee.
+    if role == CompanyMembership.ROLE_EMPLOYEE:
+
+        if not employee_code:
+            return JsonResponse(
+                {
+                    "detail": (
+                        "Enter the existing Employee ID "
+                        "to link this login account."
+                    )
+                },
+                status=400
+            )
+
+        employee = Employee.objects.filter(
+            company=company,
+            employee_id=employee_code
+        ).first()
+
+        if employee is None:
+            return JsonResponse(
+                {
+                    "detail": (
+                        "The Employee ID was not found "
+                        "in this company."
+                    )
+                },
+                status=400
+            )
+
+        if (employee.email or "").strip().lower() != email:
+            return JsonResponse(
+                {
+                    "detail": (
+                        "The email must match the existing employee "
+                        "record in this company."
+                    )
+                },
+                status=400
+            )
+
+    # Generate a temporary password.
+    alphabet = string.ascii_letters + string.digits + "!@#$%"
+    temporary_password = "".join(
+        secrets.choice(alphabet) for _ in range(16)
+    )
+
+    try:
+        with transaction.atomic():
+
+            user = User.objects.create_user(
+                username=email,
+                email=email,
+                password=temporary_password
+            )
+
+            name_parts = name.split(" ", 1)
+
+            user.first_name = name_parts[0]
+            user.last_name = (
+                name_parts[1] if len(name_parts) > 1 else ""
+            )
+
+            user.save(
+                update_fields=["first_name", "last_name"]
+            )
+
+            AccountProfile.objects.create(
+                user=user,
+                email_verified=True
+            )
+
+            CompanyMembership.objects.create(
+                company=company,
+                user=user,
+                role=role,
+                is_active=True
+            )
+
+    except IntegrityError:
+        return JsonResponse(
+            {
+                "detail": (
+                    "Could not create this account because "
+                    "the email or membership is already in use."
+                )
+            },
+            status=400
+        )
+
+    return JsonResponse(
+        {
+            "message": f"{role} account created successfully.",
+            "member": {
+                "id": user.pk,
+                "name": name,
+                "email": email,
+                "role": role,
+            },
+            "temporary_password": temporary_password,
+            "password_note": (
+                "Copy this temporary password now and share it securely. "
+                "It is shown only once."
+            ),
+        },
+        status=201
+    )
+========== ACCOUNT MODELS ==========
+
+from django.conf import settings
+from django.db import models
+
+
+class AccountProfile(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="account_profile",
+    )
+    email_verified = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.user.email or self.user.username
+
+
+class Company(models.Model):
+    """A private company workspace."""
+
+    name = models.CharField(max_length=150)
+    owner = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="workguard_company",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.name
+
+
+class CompanyMembership(models.Model):
+    ROLE_ADMIN = "Admin"
+    ROLE_HR = "HR Manager"
+    ROLE_EMPLOYEE = "Employee"
+
+    ROLE_CHOICES = [
+        (ROLE_ADMIN, "Admin"),
+        (ROLE_HR, "HR Manager"),
+        (ROLE_EMPLOYEE, "Employee"),
+    ]
+
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name="memberships",
+    )
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="company_membership",
+    )
+    role = models.CharField(
+        max_length=20,
+        choices=ROLE_CHOICES,
+        default=ROLE_EMPLOYEE,
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "user"],
+                name="unique_company_membership",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user} - {self.company} - {self.role}"
+========== AUTH GATE ==========
+
+import {
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type CSSProperties,
+} from 'react'
+
+type Mode = 'login' | 'register' | 'forgot' | 'reset'
+
+const API = '/api/auth'
+
+const field: CSSProperties = {
+  width: '100%',
+  boxSizing: 'border-box',
+  border: '1px solid #cbd5e1',
+  borderRadius: 9,
+  padding: 12,
+  fontSize: 15,
+}
+
+async function readResponse(response: Response) {
+  const text = await response.text()
+
+  let data: any = {}
+
+  if (text.trim()) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      throw new Error(
+        `Invalid server response (HTTP ${response.status}).`
+      )
+    }
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      data.detail ||
+      data.message ||
+      data.error ||
+      `Request failed (HTTP ${response.status}).`
+    )
+  }
+
+  return data
+}
+
+export default function AuthGate({
+  children,
+}: {
+  children: ReactNode
+}) {
+  const [token, setToken] = useState('')
+  const [checking, setChecking] = useState(true)
+
+  const [mode, setMode] = useState<Mode>('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [uid, setUid] = useState('')
+  const [actionToken, setActionToken] = useState('')
+
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // Check whether a previously saved login token is still valid.
+  useEffect(() => {
+    let active = true
+
+    async function checkSession() {
+      const savedToken =
+        sessionStorage.getItem('workguard_token') || ''
+
+      if (!savedToken) {
+        if (active) {
+          setChecking(false)
+        }
+        return
+      }
+
+      try {
+        const response = await fetch(
+          '/api/dashboard/stats/',
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Token ${savedToken}`,
+            },
+          }
+        )
+
+        if (response.status === 401 || response.status === 403) {
+          sessionStorage.removeItem('workguard_token')
+
+          if (active) {
+            setToken('')
+          }
+
+          return
+        }
+
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}))
+
+          throw new Error(
+            data.detail ||
+            `Session verification failed (HTTP ${response.status}).`
+          )
+        }
+
+        if (active) {
+          setToken(savedToken)
+          setError('')
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to connect to the backend.'
+          )
+        }
+      } finally {
+        if (active) {
+          setChecking(false)
+        }
+      }
+    }
+
+    checkSession()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Handle email verification and password reset links.
+  useEffect(() => {
+    let active = true
+
+    async function handleAuthAction() {
+      const params = new URLSearchParams(
+        window.location.search
+      )
+
+      const action = params.get('auth_action')
+      const userId = params.get('uid')
+      const verificationToken = params.get('token')
+
+      if (
+        action === 'verify' &&
+        userId &&
+        verificationToken
+      ) {
+        setBusy(true)
+
+        try {
+          const response = await fetch(
+            `${API}/verify-email/`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                uid: userId,
+                token: verificationToken,
+              }),
+            }
+          )
+
+          const data = await readResponse(response)
+
+          if (active) {
+            setMessage(
+              data.message ||
+              'Email verified. You can now log in.'
+            )
+            setError('')
+            setMode('login')
+          }
+        } catch (err) {
+          if (active) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : 'Email verification failed.'
+            )
+          }
+        } finally {
+          if (active) {
+            setBusy(false)
+          }
+
+          window.history.replaceState(
+            {},
+            '',
+            window.location.pathname
+          )
+        }
+      } else if (
+        action === 'reset' &&
+        userId &&
+        verificationToken
+      ) {
+        setUid(userId)
+        setActionToken(verificationToken)
+        setMode('reset')
+
+        window.history.replaceState(
+          {},
+          '',
+          window.location.pathname
+        )
+      }
+    }
+
+    handleAuthAction()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function submit(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault()
+
+    setError('')
+    setMessage('')
+
+    if (mode === 'reset' && password !== confirm) {
+      setError('Passwords do not match.')
+      return
+    }
+
+    setBusy(true)
+
+    try {
+      const endpoint =
+        mode === 'login'
+          ? 'login'
+          : mode === 'register'
+            ? 'register'
+            : mode === 'forgot'
+              ? 'password-reset'
+              : 'password-reset-confirm'
+
+      let body: Record<string, string>
+
+      if (mode === 'reset') {
+        body = {
+          uid,
+          token: actionToken,
+          password,
+        }
+      } else if (mode === 'forgot') {
+        body = {
+          email: email.trim(),
+        }
+      } else {
+        body = {
+          email: email.trim(),
+          password,
+        }
+      }
+
+      const response = await fetch(
+        `${API}/${endpoint}/`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        }
+      )
+
+      const data = await readResponse(response)
+
+      if (mode === 'login') {
+        if (!data.token) {
+          throw new Error(
+            'Login response did not contain an authentication token.'
+          )
+        }
+
+        // Save token before loading protected dashboard data.
+        sessionStorage.setItem(
+          'workguard_token',
+          data.token
+        )
+
+        setToken(data.token)
+        setError('')
+        setMessage('')
+        setPassword('')
+
+        return
+      }
+
+      setMessage(
+        data.message || 'Request completed successfully.'
+      )
+
+      if (mode === 'register') {
+        setPassword('')
+        setMode('login')
+      }
+
+      if (mode === 'reset') {
+        setPassword('')
+        setConfirm('')
+        setMode('login')
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Something went wrong. Please try again.'
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function logout() {
+    const savedToken =
+      sessionStorage.getItem('workguard_token') || ''
+
+    try {
+      await fetch(`${API}/logout/`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Token ${savedToken}`,
+        },
+      })
+    } catch {
+      // Clear local session even if the backend is unavailable.
+    }
+
+    sessionStorage.removeItem('workguard_token')
+
+    setToken('')
+    setPassword('')
+    setConfirm('')
+    setError('')
+    setMessage('')
+    setMode('login')
+  }
+
+  if (checking) {
+    return (
+      <main
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          fontFamily: 'Inter, system-ui, sans-serif',
+          color: '#475569',
+        }}
+      >
+        Checking your WorkGuard AI session...
+      </main>
+    )
+  }
+
+  if (token) {
+    return (
+      <>
+        <button
+          onClick={logout}
+          style={{
+            position: 'fixed',
+            zIndex: 10000,
+            right: 16,
+            top: 12,
+            padding: '8px 14px',
+            border: '1px solid #cbd5e1',
+            borderRadius: 8,
+            background: '#fff',
+            cursor: 'pointer',
+          }}
+        >
+          Log out
+        </button>
+
+        {children}
+      </>
+    )
+  }
+
+  const title =
+    mode === 'login'
+      ? 'Welcome back'
+      : mode === 'register'
+        ? 'Create your account'
+        : mode === 'forgot'
+          ? 'Reset password'
+          : 'Choose a new password'
+
+  return (
+    <main
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        padding: 20,
+        background: '#f1f5f9',
+        fontFamily: 'Inter, system-ui, sans-serif',
+      }}
+    >
+      <section
+        style={{
+          width: '100%',
+          maxWidth: 420,
+          background: 'white',
+          padding: 32,
+          borderRadius: 18,
+          boxShadow: '0 15px 45px #0f172a18',
+        }}
+      >
+        <h1
+          style={{
+            margin: '0 0 5px',
+            fontSize: 27,
+          }}
+        >
+          WorkGuard AI
+        </h1>
+
+        <p
+          style={{
+            color: '#64748b',
+            marginBottom: 24,
+          }}
+        >
+          {title}
+        </p>
+
+        {message && (
+          <p
+            style={{
+              padding: 10,
+              background: '#ecfdf5',
+              color: '#047857',
+              borderRadius: 8,
+            }}
+          >
+            {message}
+          </p>
+        )}
+
+        {error && (
+          <p
+            role="alert"
+            style={{
+              padding: 10,
+              background: '#fef2f2',
+              color: '#b91c1c',
+              borderRadius: 8,
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {error}
+          </p>
+        )}
+
+        <form
+          onSubmit={submit}
+          style={{
+            display: 'grid',
+            gap: 14,
+          }}
+        >
+          {mode !== 'reset' && (
+            <label>
+              Email address
+
+              <input
+                required
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={event =>
+                  setEmail(event.target.value)
+                }
+                style={field}
+              />
+            </label>
+          )}
+
+          {['login', 'register', 'reset'].includes(mode) && (
+            <label>
+              {mode === 'reset'
+                ? 'New password'
+                : 'Password'}
+
+              <input
+                required
+                minLength={8}
+                type="password"
+                autoComplete={
+                  mode === 'login'
+                    ? 'current-password'
+                    : 'new-password'
+                }
+                value={password}
+                onChange={event =>
+                  setPassword(event.target.value)
+                }
+                style={field}
+              />
+            </label>
+          )}
+
+          {mode === 'reset' && (
+            <label>
+              Confirm password
+
+              <input
+                required
+                minLength={8}
+                type="password"
+                autoComplete="new-password"
+                value={confirm}
+                onChange={event =>
+                  setConfirm(event.target.value)
+                }
+                style={field}
+              />
+            </label>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy}
+            style={{
+              padding: 13,
+              border: 0,
+              borderRadius: 9,
+              background: '#2563eb',
+              color: 'white',
+              fontWeight: 700,
+              cursor: busy ? 'not-allowed' : 'pointer',
+              opacity: busy ? 0.7 : 1,
+            }}
+          >
+            {busy
+              ? 'Please wait...'
+              : mode === 'login'
+                ? 'Log in'
+                : mode === 'register'
+                  ? 'Create account'
+                  : mode === 'forgot'
+                    ? 'Send reset link'
+                    : 'Update password'}
+          </button>
+        </form>
+
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 16,
+            marginTop: 18,
+            fontSize: 13,
+          }}
+        >
+          {mode === 'login' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setError('')
+                  setMessage('')
+                  setMode('register')
+                }}
+              >
+                Create account
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError('')
+                  setMessage('')
+                  setMode('forgot')
+                }}
+              >
+                Forgot password?
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setError('')
+                setMessage('')
+                setMode('login')
+              }}
+            >
+              Back to login
+            </button>
+          )}
+        </div>
+
+        {(mode === 'register' || mode === 'forgot') && (
+          <p
+            style={{
+              fontSize: 12,
+              color: '#64748b',
+              marginTop: 16,
+            }}
+          >
+            During local development, open the verification
+            or password reset link printed in the Django
+            backend terminal.
+          </p>
+        )}
+      </section>
+    </main>
+  )
+}

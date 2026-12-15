@@ -1,0 +1,7 @@
+warning: in the working copy of 'backend/accounts/middleware.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/accounts/models.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backend/config/settings.py', LF will be replaced by CRLF the next time Git touches it
+ backend/accounts/middleware.py | 64 [32m++++++++++++++++++++++++++++++[m[31m------------[m
+ backend/accounts/models.py     | 49 [32m++++++++++++++++++++++++++++++[m[31m--[m
+ backend/config/settings.py     | 10 [32m+++++[m[31m--[m
+ 3 files changed, 99 insertions(+), 24 deletions(-)

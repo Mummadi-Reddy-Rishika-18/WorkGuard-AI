@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
   LayoutDashboard, Users, CalendarCheck, Wallet, FileCheck,
@@ -355,8 +355,9 @@ function App() {
         : {
             dashboard: `${API}/dashboard/stats/`,
             analytics: `${API}/dashboard/analytics/`,
+            employees: `${API}/employees/`,
             attendance: `${API}/attendance/`,
-            payroll: `${API}/payroll/my/`,
+            payroll: `${API}/payroll/`,
             compliance: `${API}/compliance/`,
             leaves: `${API}/leaves/`,
           }
@@ -377,6 +378,9 @@ function App() {
         if (ownEmployee) setEmployees([ownEmployee])
         setPage('Employee Portal')
       } else {
+        const employeesData = getData('employees')
+        if (employeesData) setEmployees(employeesData.employees || [])
+
         const dashboardData = getData('dashboard')
         const analyticsData = getData('analytics')
         if (dashboardData) setDashboard(dashboardData)
@@ -1071,7 +1075,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
       </style></head><body>
       <div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div>
       <h1>WorkGuard AI - Monthly HR Analytics</h1>
-      <p class="sub">Six-month attendance and payroll summary · Generated ${new Date().toLocaleString('en-IN')}</p>
+      <p class="sub">Six-month attendance and payroll summary . Generated ${new Date().toLocaleString('en-IN')}</p>
       <div class="summary">
         <div class="metric"><span>Attendance Records</span><strong>${attendanceTotal}</strong></div>
         <div class="metric"><span>Present Records</span><strong>${presentTotal}</strong></div>
@@ -1362,14 +1366,14 @@ async function handleLeaveDelete(leave: LeaveRequest) {
       .map(leave => ({
         id: `leave-pending-${leave.id}`,
         title: 'Leave request needs review',
-        message: `${leave.employee_name} · ${leave.leave_type} leave (${leave.start_date} to ${leave.end_date}).`,
+        message: `${leave.employee_name} . ${leave.leave_type} leave (${leave.start_date} to ${leave.end_date}).`,
         page: 'Leave' as Page,
         level: 'warning' as const,
       })),
     ...pendingPayroll.map(record => ({
       id: `payroll-pending-${record.id}`,
       title: 'Payroll payment pending',
-      message: `${record.employee_name} · ${new Date(record.year, record.month - 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' })} · ${money(record.net_salary)}.`,
+      message: `${record.employee_name} . ${new Date(record.year, record.month - 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' })} . ${money(record.net_salary)}.`,
       page: 'Payroll' as Page,
       level: 'warning' as const,
     })),
@@ -1382,7 +1386,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
       .map(({ document, expiryStatus }) => ({
         id: `compliance-${document.id}`,
         title: expiryStatus === 'Expired' ? 'Document has expired' : 'Document expiring soon',
-        message: `${document.employee_name} · ${document.document_name}${document.expiry_date ? ` · Expiry: ${document.expiry_date}` : ''}.`,
+        message: `${document.employee_name} . ${document.document_name}${document.expiry_date ? ` . Expiry: ${document.expiry_date}` : ''}.`,
         page: 'Compliance' as Page,
         level: expiryStatus === 'Expired' ? 'danger' as const : 'warning' as const,
       })),
@@ -1552,7 +1556,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
           </div>
           <h1 className="text-xl font-bold text-gray-900">WorkGuard AI</h1>
           {loading ? (
-            <p className="mt-3 text-sm text-gray-500">Verifying your account and loading your workspace…</p>
+            <p className="mt-3 text-sm text-gray-500">Verifying your account and loading your workspaceâ€¦</p>
           ) : (
             <>
               <p className="mt-3 text-sm text-red-600">{loadError || 'Your account workspace could not be loaded.'}</p>
@@ -1674,7 +1678,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       <div>
                         <h3 className="font-semibold text-gray-900">Notifications</h3>
                         <p className="text-xs text-gray-500">
-                          {unreadNotificationCount} unread · {notificationItems.length} total
+                          {unreadNotificationCount} unread . {notificationItems.length} total
                         </p>
                       </div>
                       {unreadNotificationCount > 0 && (
@@ -1777,7 +1781,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                 </section>
                 <section className={cardStyle}>
                   <h2 className="mb-4 font-semibold">My Compliance Documents</h2>
-                  <div className="space-y-3">{documents.map(doc => <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 border-b pb-3"><div><p className="font-medium">{doc.document_name || doc.document_type}</p><p className="text-xs text-gray-500">{doc.document_type} · Expires {doc.expiry_date || 'Not specified'}</p></div><Status value={doc.status}/></div>)}{documents.length === 0 && <p className="text-sm text-gray-500">No documents available.</p>}</div>
+                  <div className="space-y-3">{documents.map(doc => <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 border-b pb-3"><div><p className="font-medium">{doc.document_name || doc.document_type}</p><p className="text-xs text-gray-500">{doc.document_type} . Expires {doc.expiry_date || 'Not specified'}</p></div><Status value={doc.status}/></div>)}{documents.length === 0 && <p className="text-sm text-gray-500">No documents available.</p>}</div>
                 </section>
               </div>
             )}
@@ -1867,7 +1871,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                   <SummaryCard
                     title="Attendance Rate"
                     value={`${attendancePercentage}%`}
-                    subtitle={`${todayPresent} present · ${todayAbsent} absent`}
+                    subtitle={`${todayPresent} present . ${todayAbsent} absent`}
                     icon={CalendarCheck}
                     color="bg-green-100 text-green-700"
                   />
@@ -3144,7 +3148,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       {notificationStatusFilter === 'All' ? 'All notifications' : `${notificationStatusFilter} notifications`}
                     </h3>
                     <span className="text-xs text-gray-500">
-                      {filteredNotificationHistory.length} shown · Saved in this browser
+                      {filteredNotificationHistory.length} shown . Saved in this browser
                     </span>
                   </div>
 
@@ -3226,7 +3230,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         {[
                           'How many employees do we have?',
                           'Show employee overview',
-                          'What is today’s attendance?',
+                          'What is todayâ€™s attendance?',
                           'Give me the payroll summary',
                           'How many compliance documents are expired?',
                         ].map(question => (
@@ -3785,7 +3789,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
             <div className="grid gap-4 sm:grid-cols-2"><div><label className="mb-1.5 block text-sm font-medium">Month</label><select required className={inputStyle} value={payrollForm.month} onChange={e => setPayrollForm({ ...payrollForm, month: e.target.value })}>{Array.from({ length: 12 }, (_, i) => i + 1).map(month => <option key={month} value={String(month)}>{new Date(2000, month - 1, 1).toLocaleString('en-IN', { month: 'long' })}</option>)}</select></div><div><label className="mb-1.5 block text-sm font-medium">Year</label><select required className={inputStyle} value={payrollForm.year} onChange={e => setPayrollForm({ ...payrollForm, year: e.target.value })}>{Array.from({ length: 11 }, (_, i) => new Date().getFullYear() - 5 + i).map(year => <option key={year} value={String(year)}>{year}</option>)}</select></div></div>
             <div><label className="mb-1.5 block text-sm font-medium">Basic Salary (₹)</label><input required type="number" min="0" step="0.01" className={inputStyle} value={payrollForm.basic_salary} onChange={e => setPayrollForm({ ...payrollForm, basic_salary: e.target.value })} /></div>
             <div className="grid gap-4 sm:grid-cols-2"><div><label className="mb-1.5 block text-sm font-medium">Allowances (₹)</label><input type="number" min="0" step="0.01" className={inputStyle} value={payrollForm.allowances} onChange={e => setPayrollForm({ ...payrollForm, allowances: e.target.value })} /></div><div><label className="mb-1.5 block text-sm font-medium">Deductions (₹)</label><input type="number" min="0" step="0.01" className={inputStyle} value={payrollForm.deductions} onChange={e => setPayrollForm({ ...payrollForm, deductions: e.target.value })} /></div></div>
-            <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">Net salary = Basic salary + Allowances − Deductions. The backend calculates the final amount.</p>
+            <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">Net salary = Basic salary + Allowances âˆ’ Deductions. The backend calculates the final amount.</p>
             <div className="flex justify-end gap-3"><button type="button" className={secondaryButton} onClick={() => { setShowPayrollModal(false); setEditingPayroll(null) }}>Cancel</button><button disabled={saving} className={primaryButton}>{saving ? 'Saving...' : editingPayroll ? 'Save Changes' : 'Create Payroll'}</button></div>
           </form>
         </Modal>
@@ -3955,4 +3959,5 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 }
 
 export default App
+
 
