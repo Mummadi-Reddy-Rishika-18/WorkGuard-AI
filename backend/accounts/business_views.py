@@ -15,7 +15,7 @@ AVAILABLE_MODULES = {
 def business_settings(request):
     company = request.company
     if request.method == "GET":
-        return JsonResponse({"company": {"id": company.id, "name": company.name, "business_type": company.business_type, "enabled_modules": company.enabled_modules}, "business_types": [{"value": value, "label": label} for value, label in company.BUSINESS_TYPES], "available_modules": [{"key": key, "label": label} for key, label in AVAILABLE_MODULES.items()]})
+        return JsonResponse({"company": {"id": company.id, "name": company.name, "business_type": company.business_type, "enabled_modules": company.enabled_modules or ["workforce"]}, "business_types": [{"value": value, "label": label} for value, label in company.BUSINESS_TYPES], "available_modules": [{"key": key, "label": label} for key, label in AVAILABLE_MODULES.items()]})
     if request.method != "PATCH":
         return JsonResponse({"detail": "Method not allowed."}, status=405)
     if request.company_role != CompanyMembership.ROLE_ADMIN:
