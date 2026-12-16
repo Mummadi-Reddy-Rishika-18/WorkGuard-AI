@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "corsheaders",
 
     "accounts",
+    "inventory",
     "dashboard",
     "employees",
     "attendance",
