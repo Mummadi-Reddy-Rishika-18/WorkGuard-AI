@@ -51,6 +51,8 @@ def workspace_settings(request):
         if not selected.issubset(MODULES):
             return JsonResponse({"detail": "One or more selected modules are not supported."}, status=400)
         selected.add("hr")  # HR is the core WorkGuard module and cannot be disabled.
+        if "sales" in selected:
+            selected.add("inventory")  # Sales requires products and stock from Inventory.
 
         company.name = name
         company.business_type = business_type
