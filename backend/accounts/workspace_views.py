@@ -4,11 +4,11 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from .models import CompanyMembership
+from .models import Company, CompanyMembership
 
 
 MODULES = {"hr", "inventory", "sales", "projects"}
-BUSINESS_TYPES = {key for key, _label in __import__("accounts.models", fromlist=["Company"]).Company.BUSINESS_TYPES}
+BUSINESS_TYPES = {key for key, _label in Company.BUSINESS_TYPES}
 
 
 def _payload(request):
