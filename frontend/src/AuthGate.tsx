@@ -59,6 +59,8 @@ export default function AuthGate({
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [companyName, setCompanyName] = useState('')
+  const [businessType, setBusinessType] = useState('general')
   const [uid, setUid] = useState('')
   const [actionToken, setActionToken] = useState('')
 
@@ -263,10 +265,17 @@ export default function AuthGate({
           email: email.trim(),
         }
       } else {
-        body = {
-          email: email.trim(),
-          password,
-        }
+        body = mode === 'register'
+          ? {
+              email: email.trim(),
+              password,
+              company_name: companyName.trim(),
+              business_type: businessType,
+            }
+          : {
+              email: email.trim(),
+              password,
+            }
       }
 
       const response = await fetch(
@@ -477,6 +486,37 @@ export default function AuthGate({
             gap: 14,
           }}
         >
+          {mode === 'register' && (
+            <>
+              <label>
+                Company / Workspace name
+                <input
+                  required
+                  maxLength={150}
+                  value={companyName}
+                  onChange={event => setCompanyName(event.target.value)}
+                  placeholder="Your company name"
+                  style={field}
+                />
+              </label>
+              <label>
+                Business type
+                <select
+                  value={businessType}
+                  onChange={event => setBusinessType(event.target.value)}
+                  style={field}
+                >
+                  <option value="general">General Business</option>
+                  <option value="retail">Retail Shop</option>
+                  <option value="restaurant">Restaurant / Cafe</option>
+                  <option value="boutique">Boutique</option>
+                  <option value="services">IT / Professional Services</option>
+                  <option value="manufacturing">Manufacturing</option>
+                </select>
+              </label>
+            </>
+          )}
+
           {mode !== 'reset' && (
             <label>
               Email address

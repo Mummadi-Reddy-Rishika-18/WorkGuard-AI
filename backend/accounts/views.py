@@ -82,6 +82,21 @@ def register(request):
 
     email = str(data.get("email", "")).strip().lower()
     password = str(data.get("password", ""))
+    company_name = str(data.get("company_name", "")).strip()
+    business_type = str(data.get("business_type", "general")).strip()
+    module_defaults = {
+        "general": ["hr"],
+        "retail": ["hr", "inventory", "sales"],
+        "restaurant": ["hr", "inventory", "sales"],
+        "boutique": ["hr", "inventory", "sales"],
+        "services": ["hr", "projects"],
+        "manufacturing": ["hr", "inventory"],
+    }
+    if business_type not in module_defaults:
+        return JsonResponse({"detail": "Select a supported business type."}, status=400)
+    if company_name and len(company_name) > 150:
+        return JsonResponse({"detail": "Workspace name cannot exceed 150 characters."}, status=400)
+    selected_modules = module_defaults[business_type]
 
     if not email or "@" not in email:
         return JsonResponse(
@@ -130,7 +145,9 @@ def register(request):
 
             Company.objects.create(
                 owner=user,
-                name=f"{email.split('@')[0][:120]}'s Workspace",
+                name=company_name or f"{email.split('@')[0][:120]}'s Workspace",
+                business_type=business_type,
+                enabled_modules=selected_modules,
             )
 
         uid = get_uid(user)
