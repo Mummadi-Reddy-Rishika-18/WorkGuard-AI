@@ -40,7 +40,7 @@ def sales(request):
             if discount < 0 or tax < 0 or discount > subtotal:
                 raise ValueError
             total = subtotal - discount + tax
-            sale = Sale.objects.create(company=request.company, invoice_number=(data.get("invoice_number") or f"INV-{request.company_id}-{Sale.objects.filter(company=request.company).count()+1:06d}"), customer_name=data.get("customer_name", ""), subtotal=subtotal, discount=discount, tax=tax, total=total, payment_status=data.get("payment_status", "Paid"))
+            sale = Sale.objects.create(company=request.company, invoice_number=(data.get("invoice_number") or f"INV-{request.company.pk}-{Sale.objects.filter(company=request.company).count()+1:06d}"), customer_name=data.get("customer_name", ""), subtotal=subtotal, discount=discount, tax=tax, total=total, payment_status=data.get("payment_status", "Paid"))
             for product, qty, price, amount in prepared:
                 product.quantity -= qty
                 product.save(update_fields=["quantity", "updated_at"])
