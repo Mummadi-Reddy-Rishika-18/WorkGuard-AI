@@ -17,9 +17,22 @@ class AccountProfile(models.Model):
 
 
 class Company(models.Model):
-    """A private company workspace."""
+    """A private company workspace with configurable business modules."""
+
+    BUSINESS_TYPES = [
+        ("general", "General Business"),
+        ("retail", "Retail Shop"),
+        ("restaurant", "Restaurant / Cafe"),
+        ("boutique", "Boutique"),
+        ("services", "IT / Professional Services"),
+        ("manufacturing", "Manufacturing"),
+    ]
+
+    AVAILABLE_MODULES = {"hr", "inventory", "sales", "projects"}
 
     name = models.CharField(max_length=150)
+    business_type = models.CharField(max_length=20, choices=BUSINESS_TYPES, default="general")
+    enabled_modules = models.JSONField(default=list, blank=True)
     owner = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
