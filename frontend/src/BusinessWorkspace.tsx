@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, Boxes, Plus, RefreshCw, ShoppingCart, Settings, ArrowDownToLine, ArrowUpFromLine } from 'lucide-react'
+import { AlertTriangle, Plus, RefreshCw, ShoppingCart, Settings } from 'lucide-react'
 
 type Product = { id:number; name:string; sku:string; category:string; quantity:string; reorder_level:string; cost_price:string; selling_price:string; is_low_stock:boolean; unit:string }
 type Sale = { id:number; invoice_number:string; customer_name:string; total:string; payment_status:string; created_at:string; items:{product_name:string;quantity:string;unit_price:string;line_total:string}[] }
