@@ -143,6 +143,7 @@ type Page =
   | 'AI Workforce Assistant'
   | 'Workflow Builder'
   | 'Team Management'
+  | 'Workspace Settings'
   | 'Employee Portal'
 const API = '/api'
 async function apiFetch(
@@ -257,6 +258,11 @@ function App() {
   const [page, setPage] = useState<Page>('Dashboard')
   const [userRole, setUserRole] = useState<'Admin' | 'HR Manager' | 'Employee' | ''>('')
   const [currentUser, setCurrentUser] = useState<any>(null)
+  const [workspaceName, setWorkspaceName] = useState('')
+  const [businessType, setBusinessType] = useState('general')
+  const [enabledModules, setEnabledModules] = useState<string[]>(['hr'])
+  const [workspaceMessage, setWorkspaceMessage] = useState('')
+  const [workspaceError, setWorkspaceError] = useState('')
   const [canAccessTeamManagement, setCanAccessTeamManagement] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -343,6 +349,9 @@ function App() {
       const role = identity.role as 'Admin' | 'HR Manager' | 'Employee'
       setUserRole(role)
       setCurrentUser(identity)
+      setWorkspaceName(identity.company?.name || '')
+      setBusinessType(identity.company?.business_type || 'general')
+      setEnabledModules(identity.company?.enabled_modules || ['hr'])
       setCanAccessTeamManagement(role === 'Admin' || role === 'HR Manager')
 
       const endpoints: Record<string, string> = role === 'Employee'
@@ -415,6 +424,33 @@ function App() {
     if (userRole === 'Employee' && page !== 'Employee Portal') setPage('Employee Portal')
     if (userRole && userRole !== 'Employee' && page === 'Employee Portal') setPage('Dashboard')
   }, [userRole, page])
+
+  async function saveWorkspaceSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setWorkspaceMessage('')
+    setWorkspaceError('')
+    setSaving(true)
+    try {
+      const response = await apiFetch(`${API}/auth/workspace/`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: workspaceName,
+          business_type: businessType,
+          enabled_modules: enabledModules,
+        }),
+      })
+      const result = await readResponse(response)
+      if (!response.ok) throw new Error(result.detail || 'Unable to save workspace settings.')
+      setCurrentUser((current: any) => ({ ...current, company: result.company }))
+      setEnabledModules(result.company.enabled_modules || ['hr'])
+      setWorkspaceMessage('Workspace settings saved successfully.')
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : 'Unable to save workspace settings.')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   async function runRiskDetection() {
     setRiskLoading(true)
@@ -1485,6 +1521,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     { name: 'AI Workforce Assistant', icon: Bot },
     { name: 'Workflow Builder', icon: Workflow },
     { name: 'Team Management', icon: Users },
+    { name: 'Workspace Settings', icon: FileCheck },
     { name: 'Employee Portal', icon: LayoutDashboard },
   ]
 
@@ -1594,6 +1631,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                 if (userRole === 'Employee') return item.name === 'Employee Portal'
                 if (item.name === 'Employee Portal') return false
                 if (item.name === 'Team Management' && !canAccessTeamManagement) return false
+                if (item.name === 'Workspace Settings' && userRole !== 'Admin') return false
                 if (userRole === 'HR Manager' && ['AI Workforce Assistant', 'Workflow Builder', 'Record-Risk Detection'].includes(item.name)) return false
                 return true
               }).map(item => {
@@ -1783,6 +1821,57 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                   <h2 className="mb-4 font-semibold">My Compliance Documents</h2>
                   <div className="space-y-3">{documents.map(doc => <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 border-b pb-3"><div><p className="font-medium">{doc.document_name || doc.document_type}</p><p className="text-xs text-gray-500">{doc.document_type} . Expires {doc.expiry_date || 'Not specified'}</p></div><Status value={doc.status}/></div>)}{documents.length === 0 && <p className="text-sm text-gray-500">No documents available.</p>}</div>
                 </section>
+              </div>
+            )}
+
+            {page === 'Workspace Settings' && userRole === 'Admin' && (
+              <div className="mx-auto max-w-3xl space-y-6">
+                <div>
+                  <h1 className="text-2xl font-bold text-gray-900">Workspace Settings</h1>
+                  <p className="mt-1 text-sm text-gray-500">Configure your company workspace and business modules.</p>
+                </div>
+                <form onSubmit={saveWorkspaceSettings} className={`${cardStyle} space-y-5`}>
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium">Workspace name</label>
+                    <input required maxLength={150} className={inputStyle} value={workspaceName} onChange={event => setWorkspaceName(event.target.value)} />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium">Business type</label>
+                    <select className={inputStyle} value={businessType} onChange={event => setBusinessType(event.target.value)}>
+                      <option value="general">General Business</option>
+                      <option value="retail">Retail Shop</option>
+                      <option value="restaurant">Restaurant / Cafe</option>
+                      <option value="boutique">Boutique</option>
+                      <option value="services">IT / Professional Services</option>
+                      <option value="manufacturing">Manufacturing</option>
+                    </select>
+                  </div>
+                  <div>
+                    <h2 className="mb-3 text-sm font-semibold">Enabled modules</h2>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {[
+                        { key: 'hr', label: 'HR & Workforce', detail: 'Employees, attendance, leave, payroll and compliance.' },
+                        { key: 'inventory', label: 'Inventory', detail: 'Products, stock levels and stock tracking.' },
+                        { key: 'sales', label: 'Sales', detail: 'Sales records and revenue tracking.' },
+                        { key: 'projects', label: 'Projects', detail: 'Project planning and progress tracking.' },
+                      ].map(module => (
+                        <label key={module.key} className="flex gap-3 rounded-lg border border-gray-200 p-4">
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={enabledModules.includes(module.key)}
+                            disabled={module.key === 'hr'}
+                            onChange={event => setEnabledModules(current => event.target.checked ? [...current, module.key] : current.filter(item => item !== module.key))}
+                          />
+                          <span><span className="block text-sm font-medium">{module.label}{module.key === 'hr' ? ' (Required)' : ''}</span><span className="mt-1 block text-xs text-gray-500">{module.detail}</span></span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  {workspaceMessage && <p className="text-sm text-green-700">{workspaceMessage}</p>}
+                  {workspaceError && <p role="alert" className="text-sm text-red-600">{workspaceError}</p>}
+                  <div className="flex justify-end"><button disabled={saving} className={primaryButton}>{saving ? 'Saving...' : 'Save Workspace Settings'}</button></div>
+                </form>
               </div>
             )}
 
