@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, CalendarCheck, Wallet, FileCheck,
   Search, Bell, Menu, Plus, CheckCircle, Clock, AlertTriangle,
   X, Upload, ExternalLink, Pencil, Trash2, RefreshCw, Download,
-  FileSpreadsheet, Bot, Send, Sparkles, BarChart3
+  FileSpreadsheet, Bot, Send, Sparkles, BarChart3, Package, ShoppingCart, Briefcase
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis,
@@ -104,6 +104,10 @@ interface MonthlyAnalyticsData {
   payroll_trends: PayrollTrend[]
 }
 
+interface InventoryProduct { id: number; name: string; sku: string; description: string; quantity: number; unit_price: string; reorder_level: number; low_stock: boolean }
+interface SaleRecord { id: number; product: number; product_name: string; sku: string; quantity: number; unit_price: string; total_amount: string; customer_name: string; notes: string; sale_date: string }
+interface ProjectRecord { id: number; name: string; description: string; status: string; start_date: string | null; due_date: string | null; budget: string; owner_name: string | null }
+
 interface DashboardData {
   employees: { total: number; active: number }
   attendance: { present_today: number; absent_today: number }
@@ -144,6 +148,9 @@ type Page =
   | 'Workflow Builder'
   | 'Team Management'
   | 'Workspace Settings'
+  | 'Inventory'
+  | 'Sales'
+  | 'Projects'
   | 'Employee Portal'
 const API = '/api'
 async function apiFetch(
@@ -295,6 +302,14 @@ function App() {
   const [leaveForm, setLeaveForm] = useState(initialLeaveForm)
   const [payroll, setPayroll] = useState<PayrollRecord[]>([])
   const [documents, setDocuments] = useState<ComplianceDocument[]>([])
+  const [products, setProducts] = useState<InventoryProduct[]>([])
+  const [salesRecords, setSalesRecords] = useState<SaleRecord[]>([])
+  const [projects, setProjects] = useState<ProjectRecord[]>([])
+  const [moduleMessage, setModuleMessage] = useState('')
+  const [moduleError, setModuleError] = useState('')
+  const [productForm, setProductForm] = useState({ name: '', sku: '', description: '', quantity: '0', unit_price: '0', reorder_level: '5' })
+  const [saleForm, setSaleForm] = useState({ product_id: '', quantity: '1', unit_price: '', customer_name: '', sale_date: new Date().toISOString().slice(0, 10), notes: '' })
+  const [projectForm, setProjectForm] = useState({ name: '', description: '', status: 'Planning', start_date: '', due_date: '', budget: '0' })
   const [showNotifications, setShowNotifications] = useState(false)
   const [notificationHistory, setNotificationHistory] = useState<NotificationItem[]>(() => {
     try {
@@ -369,6 +384,9 @@ function App() {
             payroll: `${API}/payroll/`,
             compliance: `${API}/compliance/`,
             leaves: `${API}/leaves/`,
+            ...(identity.company?.enabled_modules?.includes('inventory') ? { inventory: `${API}/inventory/` } : {}),
+            ...(identity.company?.enabled_modules?.includes('sales') ? { sales: `${API}/sales/` } : {}),
+            ...(identity.company?.enabled_modules?.includes('projects') ? { projects: `${API}/projects/` } : {}),
           }
 
       const results = await Promise.all(Object.entries(endpoints).map(async ([key, url]) => {
@@ -403,6 +421,12 @@ function App() {
       if (payrollData) setPayroll(payrollData.payroll || [])
       if (complianceData) setDocuments(complianceData.documents || [])
       if (leaveData) setLeaves(leaveData.leaves || [])
+      const inventoryData = getData('inventory')
+      const salesData = getData('sales')
+      const projectsData = getData('projects')
+      if (inventoryData) setProducts(inventoryData.products || [])
+      if (salesData) setSalesRecords(salesData.sales || [])
+      if (projectsData) setProjects(projectsData.projects || [])
       if (role === 'Employee' && identity.employee?.id) {
         setLeaveForm(previous => ({ ...previous, employee_id: String(identity.employee.id) }))
       }
@@ -1521,6 +1545,9 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     { name: 'AI Workforce Assistant', icon: Bot },
     { name: 'Workflow Builder', icon: Workflow },
     { name: 'Team Management', icon: Users },
+    ...(enabledModules.includes('inventory') ? [{ name: 'Inventory' as Page, icon: Package }] : []),
+    ...(enabledModules.includes('sales') ? [{ name: 'Sales' as Page, icon: ShoppingCart }] : []),
+    ...(enabledModules.includes('projects') ? [{ name: 'Projects' as Page, icon: Briefcase }] : []),
     { name: 'Workspace Settings', icon: FileCheck },
     { name: 'Employee Portal', icon: LayoutDashboard },
   ]
