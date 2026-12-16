@@ -46,6 +46,7 @@ urlpatterns = [
     path("api/leaves/", include("leave_management.urls")),
     path("api/reports/", include("reports.urls")),
     path("api/inventory/", include("inventory.urls")),
+    path("api/sales/", include("sales.urls")),
 ]
 
 
