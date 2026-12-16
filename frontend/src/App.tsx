@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, CalendarCheck, Wallet, FileCheck,
   Search, Bell, Menu, Plus, CheckCircle, Clock, AlertTriangle,
   X, Upload, ExternalLink, Pencil, Trash2, RefreshCw, Download,
-  FileSpreadsheet, Bot, Send, Sparkles, BarChart3
+  FileSpreadsheet, Bot, Send, Sparkles, BarChart3, Boxes, ShoppingCart, Settings
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis,
