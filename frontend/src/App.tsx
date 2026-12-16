@@ -3524,7 +3524,11 @@ async function handleLeaveDelete(leave: LeaveRequest) {
           </div>
             {page === 'Workflow Builder' && <WorkflowBuilder />}
             {page === 'Team Management' && canAccessTeamManagement && <TeamManagement />}
-            {(['Inventory', 'Sales & Billing', 'Business Settings'] as Page[]).includes(page) && (page === 'Business Settings' || (page === 'Inventory' && enabledModules.includes('inventory')) || (page === 'Sales & Billing' && enabledModules.includes('sales'))) && userRole !== 'Employee' && <BusinessWorkspace page={page as 'Inventory' | 'Sales & Billing' | 'Business Settings'} role={userRole} onModulesChange={setEnabledModules} />}
+            {(['Inventory', 'Sales & Billing', 'Business Settings'] as Page[]).includes(page) && (page === 'Business Settings' || (page === 'Inventory' && enabledModules.includes('inventory')) || (page === 'Sales & Billing' && enabledModules.includes('sales'))) && userRole !== 'Employee' && <BusinessWorkspace page={page as 'Inventory' | 'Sales & Billing' | 'Business Settings'} role={userRole} onModulesChange={(modules) => {
+              setEnabledModules(modules)
+              if (page === 'Inventory' && !modules.includes('inventory')) setPage('Dashboard')
+              if (page === 'Sales & Billing' && !modules.includes('sales')) setPage('Dashboard')
+            }} />}
 
         </main>
       </div>
