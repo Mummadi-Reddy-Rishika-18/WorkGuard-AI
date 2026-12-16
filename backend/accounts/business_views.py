@@ -7,8 +7,6 @@ AVAILABLE_MODULES = {
     "workforce": "Workforce Management",
     "inventory": "Inventory",
     "sales": "Sales & Billing",
-    "purchases": "Purchases & Suppliers",
-    "reports": "Business Reports",
 }
 
 @csrf_exempt
