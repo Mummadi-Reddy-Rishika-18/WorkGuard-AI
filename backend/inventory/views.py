@@ -1,7 +1,7 @@
 import json
 from decimal import Decimal, InvalidOperation
 
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
@@ -46,8 +46,14 @@ def _values(data, existing=None):
     sku = str(data.get("sku", existing.sku if existing else "")).strip()
     description = str(data.get("description", existing.description if existing else "")).strip()
     try:
-        quantity = int(data.get("quantity", existing.quantity if existing else 0))
-        reorder = int(data.get("reorder_level", existing.reorder_level if existing else 5))
+        raw_quantity = Decimal(str(data.get("quantity", existing.quantity if existing else 0)))
+        raw_reorder = Decimal(str(data.get("reorder_level", existing.reorder_level if existing else 5)))
+        if not raw_quantity.is_finite() or raw_quantity != raw_quantity.to_integral_value():
+            raise ValueError("Quantity must be a whole number.")
+        if not raw_reorder.is_finite() or raw_reorder != raw_reorder.to_integral_value():
+            raise ValueError("Reorder level must be a whole number.")
+        quantity = int(raw_quantity)
+        reorder = int(raw_reorder)
         price = Decimal(str(data.get("unit_price", existing.unit_price if existing else "0")))
     except (TypeError, ValueError, InvalidOperation):
         raise ValueError("Quantity, reorder level and unit price must be valid numbers.")
@@ -93,6 +99,8 @@ def product_detail(request, product_id):
     if product is None:
         return JsonResponse({"detail": "Product not found."}, status=404)
     if request.method == "DELETE":
+        if product.sales_records.exists():
+            return JsonResponse({"detail": "This product has sales history and cannot be deleted. Keep it for audit records."}, status=409)
         product.delete()
         return JsonResponse({"message": "Product deleted successfully."})
     data = _payload(request)
@@ -125,11 +133,18 @@ def adjust_stock(request, product_id):
     if data is None:
         return JsonResponse({"detail": "Send a valid JSON object."}, status=400)
     try:
-        change = int(data.get("change"))
-    except (TypeError, ValueError):
+        raw_change = Decimal(str(data.get("change")))
+        if not raw_change.is_finite() or raw_change != raw_change.to_integral_value():
+            raise ValueError
+        change = int(raw_change)
+    except (TypeError, ValueError, InvalidOperation):
         return JsonResponse({"detail": "Stock change must be a whole number."}, status=400)
-    if product.quantity + change < 0:
-        return JsonResponse({"detail": "Stock cannot become negative."}, status=400)
-    product.quantity += change
-    product.save(update_fields=["quantity", "updated_at"])
+    with transaction.atomic():
+        product = Product.objects.select_for_update().filter(company=company, pk=product_id).first()
+        if product is None:
+            return JsonResponse({"detail": "Product not found."}, status=404)
+        if product.quantity + change < 0:
+            return JsonResponse({"detail": "Stock cannot become negative."}, status=400)
+        product.quantity += change
+        product.save(update_fields=["quantity", "updated_at"])
     return JsonResponse({"message": "Stock updated successfully.", "product": _serialize(product)})
