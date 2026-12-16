@@ -1276,6 +1276,40 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     }
   }
 
+  async function submitModuleRequest(url: string, method: string, payload?: unknown) {
+    setModuleMessage('')
+    setModuleError('')
+    try {
+      const response = await apiFetch(url, { method, headers: { 'Content-Type': 'application/json' }, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) })
+      const result = await readResponse(response)
+      if (!response.ok) throw new Error(result.detail || result.message || 'The request could not be completed.')
+      setModuleMessage(result.message || 'Saved successfully.')
+      await loadData()
+      return true
+    } catch (error) {
+      setModuleError(error instanceof Error ? error.message : 'The request could not be completed.')
+      return false
+    }
+  }
+
+  async function handleProductSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const ok = await submitModuleRequest(`${API}/inventory/`, 'POST', { ...productForm, quantity: Number(productForm.quantity), unit_price: productForm.unit_price, reorder_level: Number(productForm.reorder_level) })
+    if (ok) setProductForm({ name: '', sku: '', description: '', quantity: '0', unit_price: '0', reorder_level: '5' })
+  }
+
+  async function handleSaleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const ok = await submitModuleRequest(`${API}/sales/`, 'POST', { ...saleForm, product_id: Number(saleForm.product_id), quantity: Number(saleForm.quantity) })
+    if (ok) setSaleForm({ product_id: '', quantity: '1', unit_price: '', customer_name: '', sale_date: new Date().toISOString().slice(0, 10), notes: '' })
+  }
+
+  async function handleProjectSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const ok = await submitModuleRequest(`${API}/projects/`, 'POST', { ...projectForm, start_date: projectForm.start_date || null, due_date: projectForm.due_date || null })
+    if (ok) setProjectForm({ name: '', description: '', status: 'Planning', start_date: '', due_date: '', budget: '0' })
+  }
+
   // FILTERS AND CALCULATIONS
 
   const filteredEmployees = employees.filter(employee => {
@@ -1848,6 +1882,57 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                   <h2 className="mb-4 font-semibold">My Compliance Documents</h2>
                   <div className="space-y-3">{documents.map(doc => <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 border-b pb-3"><div><p className="font-medium">{doc.document_name || doc.document_type}</p><p className="text-xs text-gray-500">{doc.document_type} . Expires {doc.expiry_date || 'Not specified'}</p></div><Status value={doc.status}/></div>)}{documents.length === 0 && <p className="text-sm text-gray-500">No documents available.</p>}</div>
                 </section>
+              </div>
+            )}
+
+            {page === 'Inventory' && (
+              <div className="space-y-6">
+                <div><h1 className="text-2xl font-bold text-gray-900">Inventory</h1><p className="mt-1 text-sm text-gray-500">Manage products, stock quantities and reorder levels.</p></div>
+                {moduleMessage && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{moduleMessage}</p>}
+                {moduleError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{moduleError}</p>}
+                <form onSubmit={handleProductSubmit} className={`${cardStyle} grid gap-3 md:grid-cols-3`}>
+                  <input required className={inputStyle} placeholder="Product name" value={productForm.name} onChange={e => setProductForm(v => ({ ...v, name: e.target.value }))}/>
+                  <input required className={inputStyle} placeholder="SKU" value={productForm.sku} onChange={e => setProductForm(v => ({ ...v, sku: e.target.value }))}/>
+                  <input className={inputStyle} placeholder="Description" value={productForm.description} onChange={e => setProductForm(v => ({ ...v, description: e.target.value }))}/>
+                  <input required type="number" min="0" className={inputStyle} placeholder="Quantity" value={productForm.quantity} onChange={e => setProductForm(v => ({ ...v, quantity: e.target.value }))}/>
+                  <input required type="number" min="0" step="0.01" className={inputStyle} placeholder="Unit price (₹)" value={productForm.unit_price} onChange={e => setProductForm(v => ({ ...v, unit_price: e.target.value }))}/>
+                  <input required type="number" min="0" className={inputStyle} placeholder="Reorder level" value={productForm.reorder_level} onChange={e => setProductForm(v => ({ ...v, reorder_level: e.target.value }))}/>
+                  <div className="md:col-span-3"><button className={primaryButton}><Plus size={16}/> Add Product</button></div>
+                </form>
+                <section className={cardStyle}><div className="mb-4 flex justify-between"><h2 className="font-semibold">Product Stock</h2><span className="text-sm text-gray-500">{products.length} products</span></div><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="p-3">Product</th><th className="p-3">SKU</th><th className="p-3">Quantity</th><th className="p-3">Unit Price</th><th className="p-3">Stock Status</th><th className="p-3">Adjust</th></tr></thead><tbody className="divide-y">{products.map(p => <tr key={p.id}><td className="p-3 font-medium">{p.name}</td><td className="p-3">{p.sku}</td><td className="p-3">{p.quantity}</td><td className="p-3">{money(p.unit_price)}</td><td className="p-3"><Status value={p.low_stock ? 'Low Stock' : 'In Stock'}/></td><td className="p-3"><button className="text-blue-600" onClick={async () => { const raw = window.prompt('Enter stock adjustment (e.g. 5 or -2):'); if (raw === null) return; const change = Number(raw); if (!Number.isInteger(change) || change === 0) { alert('Enter a non-zero whole number.'); return }; await submitModuleRequest(`${API}/inventory/${p.id}/adjust-stock/`, 'POST', { change }) }}>Adjust</button></td></tr>)}{products.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-gray-500">No products added yet.</td></tr>}</tbody></table></div></section>
+              </div>
+            )}
+
+            {page === 'Sales' && (
+              <div className="space-y-6">
+                <div><h1 className="text-2xl font-bold text-gray-900">Sales</h1><p className="mt-1 text-sm text-gray-500">Record sales and automatically deduct sold quantities from inventory.</p></div>
+                {moduleMessage && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{moduleMessage}</p>}{moduleError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{moduleError}</p>}
+                <form onSubmit={handleSaleSubmit} className={`${cardStyle} grid gap-3 md:grid-cols-3`}>
+                  <select required className={inputStyle} value={saleForm.product_id} onChange={e => { const p = products.find(item => String(item.id) === e.target.value); setSaleForm(v => ({ ...v, product_id: e.target.value, unit_price: p?.unit_price || '' })) }}><option value="">Select product</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} — {p.quantity} in stock</option>)}</select>
+                  <input required type="number" min="1" className={inputStyle} placeholder="Quantity" value={saleForm.quantity} onChange={e => setSaleForm(v => ({ ...v, quantity: e.target.value }))}/>
+                  <input required type="number" min="0" step="0.01" className={inputStyle} placeholder="Unit price" value={saleForm.unit_price} onChange={e => setSaleForm(v => ({ ...v, unit_price: e.target.value }))}/>
+                  <input className={inputStyle} placeholder="Customer name" value={saleForm.customer_name} onChange={e => setSaleForm(v => ({ ...v, customer_name: e.target.value }))}/>
+                  <input required type="date" className={inputStyle} value={saleForm.sale_date} onChange={e => setSaleForm(v => ({ ...v, sale_date: e.target.value }))}/>
+                  <input className={inputStyle} placeholder="Notes" value={saleForm.notes} onChange={e => setSaleForm(v => ({ ...v, notes: e.target.value }))}/>
+                  <div className="md:col-span-3"><button disabled={!products.length} className={primaryButton}><Plus size={16}/> Record Sale</button></div>
+                </form>
+                <section className={cardStyle}><h2 className="mb-4 font-semibold">Sales Records</h2><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="p-3">Date</th><th className="p-3">Product</th><th className="p-3">Customer</th><th className="p-3">Qty</th><th className="p-3">Total</th></tr></thead><tbody className="divide-y">{salesRecords.map(s => <tr key={s.id}><td className="p-3">{s.sale_date}</td><td className="p-3">{s.product_name}</td><td className="p-3">{s.customer_name || '-'}</td><td className="p-3">{s.quantity}</td><td className="p-3 font-medium">{money(s.total_amount)}</td></tr>)}{salesRecords.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-gray-500">No sales recorded yet.</td></tr>}</tbody></table></div></section>
+              </div>
+            )}
+
+            {page === 'Projects' && (
+              <div className="space-y-6">
+                <div><h1 className="text-2xl font-bold text-gray-900">Projects</h1><p className="mt-1 text-sm text-gray-500">Plan projects, track status, dates and budgets.</p></div>
+                {moduleMessage && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{moduleMessage}</p>}{moduleError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{moduleError}</p>}
+                <form onSubmit={handleProjectSubmit} className={`${cardStyle} grid gap-3 md:grid-cols-2`}>
+                  <input required className={inputStyle} placeholder="Project name" value={projectForm.name} onChange={e => setProjectForm(v => ({ ...v, name: e.target.value }))}/>
+                  <select className={inputStyle} value={projectForm.status} onChange={e => setProjectForm(v => ({ ...v, status: e.target.value }))}><option>Planning</option><option>Active</option><option>On Hold</option><option>Completed</option></select>
+                  <input type="date" className={inputStyle} value={projectForm.start_date} onChange={e => setProjectForm(v => ({ ...v, start_date: e.target.value }))}/><input type="date" className={inputStyle} value={projectForm.due_date} onChange={e => setProjectForm(v => ({ ...v, due_date: e.target.value }))}/>
+                  <input type="number" min="0" step="0.01" className={inputStyle} placeholder="Budget (₹)" value={projectForm.budget} onChange={e => setProjectForm(v => ({ ...v, budget: e.target.value }))}/>
+                  <textarea className={inputStyle} placeholder="Project description" value={projectForm.description} onChange={e => setProjectForm(v => ({ ...v, description: e.target.value }))}/>
+                  <div className="md:col-span-2"><button className={primaryButton}><Plus size={16}/> Create Project</button></div>
+                </form>
+                <div className="grid gap-4 md:grid-cols-2">{projects.map(project => <section key={project.id} className={cardStyle}><div className="flex items-start justify-between gap-3"><h2 className="font-semibold">{project.name}</h2><Status value={project.status}/></div><p className="mt-2 text-sm text-gray-500">{project.description || 'No description provided.'}</p><div className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><p className="text-gray-400">Due date</p><p>{project.due_date || 'Not set'}</p></div><div><p className="text-gray-400">Budget</p><p>{money(project.budget)}</p></div><div><p className="text-gray-400">Owner</p><p>{project.owner_name || 'Unassigned'}</p></div><div><p className="text-gray-400">Start date</p><p>{project.start_date || 'Not set'}</p></div></div></section>)}{projects.length === 0 && <p className="text-sm text-gray-500">No projects created yet.</p>}</div>
               </div>
             )}
 
