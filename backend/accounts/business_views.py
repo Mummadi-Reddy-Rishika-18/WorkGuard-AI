@@ -30,7 +30,11 @@ def business_settings(request):
         if "enabled_modules" in data:
             modules = data["enabled_modules"]
             if not isinstance(modules, list) or any(module not in AVAILABLE_MODULES for module in modules): raise ValueError
-            company.enabled_modules = sorted(set(modules) | {"workforce"})
+            selected = set(modules) | {"workforce"}
+            # Sales invoices deduct inventory, so Sales always requires Inventory.
+            if "sales" in selected:
+                selected.add("inventory")
+            company.enabled_modules = sorted(selected)
         company.save(update_fields=["name", "business_type", "enabled_modules"])
         return JsonResponse({"message": "Business settings saved.", "company": {"id": company.id, "name": company.name, "business_type": company.business_type, "enabled_modules": company.enabled_modules}})
     except (ValueError, TypeError, KeyError):
