@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "accounts",
     "inventory",
     "sales",
+    "projects",
     "dashboard",
     "employees",
     "attendance",
