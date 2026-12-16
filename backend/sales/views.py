@@ -54,7 +54,10 @@ def sale_list(request):
         return JsonResponse({"detail": "Send a valid JSON object."}, status=400)
     try:
         product_id = int(data.get("product_id"))
-        quantity = int(data.get("quantity"))
+        raw_quantity = Decimal(str(data.get("quantity")))
+        if not raw_quantity.is_finite() or raw_quantity != raw_quantity.to_integral_value():
+            raise ValueError("Quantity must be a whole number.")
+        quantity = int(raw_quantity)
         unit_price = Decimal(str(data.get("unit_price", "")))
         sale_date = datetime.strptime(str(data.get("sale_date") or timezone.localdate().isoformat()), "%Y-%m-%d").date()
     except (TypeError, ValueError, InvalidOperation):
