@@ -111,6 +111,16 @@ class RequireApiTokenMiddleware:
         request.company_membership = membership
         request.company_role = role
 
+        # Business modules are enabled per company. Never allow direct API access
+        # to a disabled module, even if a user knows its URL.
+        enabled_modules = set(company.enabled_modules or ["workforce"])
+        if request.path.startswith("/api/inventory/") and "inventory" not in enabled_modules:
+            return JsonResponse({"detail": "Inventory is disabled for this business. Enable it in Business Settings."}, status=403)
+        if request.path.startswith("/api/sales/") and "sales" not in enabled_modules:
+            return JsonResponse({"detail": "Sales is disabled for this business. Enable it in Business Settings."}, status=403)
+        if (request.path.startswith("/api/inventory/") or request.path.startswith("/api/sales/")) and role != CompanyMembership.ROLE_ADMIN:
+            return JsonResponse({"detail": "Only Admin accounts can access Inventory and Sales."}, status=403)
+
         company_token = set_current_company_id(company.pk)
         employee_token = None
         try:

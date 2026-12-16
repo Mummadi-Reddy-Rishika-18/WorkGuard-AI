@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, CalendarCheck, Wallet, FileCheck,
   Search, Bell, Menu, Plus, CheckCircle, Clock, AlertTriangle,
   X, Upload, ExternalLink, Pencil, Trash2, RefreshCw, Download,
-  FileSpreadsheet, Bot, Send, Sparkles, BarChart3
+  FileSpreadsheet, Bot, Send, Sparkles, BarChart3, Boxes, ShoppingCart, Settings
 } from 'lucide-react'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis,
@@ -13,6 +13,7 @@ import {
 import { Workflow } from 'lucide-react'
 import WorkflowBuilder from './WorkflowBuilder'
 import TeamManagement from './TeamManagement'
+import BusinessWorkspace from './BusinessWorkspace'
 interface Employee {
   id: number
   employee_id: string
@@ -144,6 +145,9 @@ type Page =
   | 'Workflow Builder'
   | 'Team Management'
   | 'Employee Portal'
+  | 'Inventory'
+  | 'Sales & Billing'
+  | 'Business Settings'
 const API = '/api'
 async function apiFetch(
   url: RequestInfo | URL,
@@ -258,6 +262,7 @@ function App() {
   const [userRole, setUserRole] = useState<'Admin' | 'HR Manager' | 'Employee' | ''>('')
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [canAccessTeamManagement, setCanAccessTeamManagement] = useState(false)
+  const [enabledModules, setEnabledModules] = useState<string[]>(['workforce'])
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -344,6 +349,15 @@ function App() {
       setUserRole(role)
       setCurrentUser(identity)
       setCanAccessTeamManagement(role === 'Admin' || role === 'HR Manager')
+      if (role !== 'Employee') {
+        try {
+          const businessResponse = await apiFetch(`${API}/auth/business-settings/`)
+          const businessData = await readResponse(businessResponse)
+          if (businessResponse.ok) setEnabledModules(businessData.company?.enabled_modules || ['workforce'])
+        } catch (businessError) {
+          console.error('Business settings could not be loaded:', businessError)
+        }
+      }
 
       const endpoints: Record<string, string> = role === 'Employee'
         ? {
@@ -1485,6 +1499,9 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     { name: 'AI Workforce Assistant', icon: Bot },
     { name: 'Workflow Builder', icon: Workflow },
     { name: 'Team Management', icon: Users },
+    { name: 'Inventory', icon: Boxes },
+    { name: 'Sales & Billing', icon: ShoppingCart },
+    { name: 'Business Settings', icon: Settings },
     { name: 'Employee Portal', icon: LayoutDashboard },
   ]
 
@@ -3507,6 +3524,11 @@ async function handleLeaveDelete(leave: LeaveRequest) {
           </div>
             {page === 'Workflow Builder' && <WorkflowBuilder />}
             {page === 'Team Management' && canAccessTeamManagement && <TeamManagement />}
+            {(['Inventory', 'Sales & Billing', 'Business Settings'] as Page[]).includes(page) && (page === 'Business Settings' || (page === 'Inventory' && enabledModules.includes('inventory')) || (page === 'Sales & Billing' && enabledModules.includes('sales'))) && userRole !== 'Employee' && <BusinessWorkspace page={page as 'Inventory' | 'Sales & Billing' | 'Business Settings'} role={userRole} onModulesChange={(modules) => {
+              setEnabledModules(modules)
+              if (page === 'Inventory' && !modules.includes('inventory')) setPage('Dashboard')
+              if (page === 'Sales & Billing' && !modules.includes('sales')) setPage('Dashboard')
+            }} />}
 
         </main>
       </div>

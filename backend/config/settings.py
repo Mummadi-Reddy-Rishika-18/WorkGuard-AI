@@ -51,6 +51,8 @@ INSTALLED_APPS = [
     "compliance",
     "leave_management",
     "core",
+    "inventory",
+    "sales",
 ]
 
 # --------------------------------------------------
