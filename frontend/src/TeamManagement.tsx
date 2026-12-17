@@ -42,6 +42,7 @@ export default function TeamManagement() {
   const [assignmentError, setAssignmentError] = useState('')
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([])
   const [auditError, setAuditError] = useState('')
+  const [auditFilters, setAuditFilters] = useState({ action: '', entity_type: '', from: '', to: '' })
 
   const [form, setForm] = useState({
     name: '',
@@ -124,13 +125,15 @@ export default function TeamManagement() {
     }
   }, [currentRole, loadAssignments])
 
-  const loadAuditLogs = useCallback(async () => {
+  const loadAuditLogs = useCallback(async (filters = auditFilters) => {
     const token = sessionStorage.getItem('workguard_token') || ''
-    const response = await fetch('/api/auth/audit-logs/', { headers: { Authorization: 'Token ' + token } })
+    const params = new URLSearchParams({ limit: '500' })
+    Object.entries(filters).forEach(([key, value]) => { if (value.trim()) params.set(key, value.trim()) })
+    const response = await fetch('/api/auth/audit-logs/?' + params.toString(), { headers: { Authorization: 'Token ' + token } })
     const data = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(data.detail || 'Unable to load audit logs.')
     setAuditLogs(data.logs || [])
-  }, [])
+  }, [auditFilters])
 
   useEffect(() => {
     if (currentRole === 'Owner') {
@@ -456,6 +459,7 @@ export default function TeamManagement() {
             <button type="button" onClick={() => void loadAuditLogs().catch(error => setAuditError(error instanceof Error ? error.message : 'Unable to load audit logs.'))} className="rounded border px-3 py-1.5 text-sm">Refresh</button>
           </div>
           {auditError && <p className="m-4 rounded bg-red-50 p-3 text-sm text-red-700">{auditError}</p>}
+          <div className="grid gap-3 border-b p-4 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs text-gray-500">Action contains<input className="mt-1 w-full rounded border p-2 text-sm" placeholder="e.g. REFUND" value={auditFilters.action} onChange={e=>setAuditFilters({...auditFilters,action:e.target.value})}/></label><label className="text-xs text-gray-500">Record type<input className="mt-1 w-full rounded border p-2 text-sm" placeholder="Sale, Product..." value={auditFilters.entity_type} onChange={e=>setAuditFilters({...auditFilters,entity_type:e.target.value})}/></label><label className="text-xs text-gray-500">From date<input type="date" className="mt-1 w-full rounded border p-2 text-sm" value={auditFilters.from} onChange={e=>setAuditFilters({...auditFilters,from:e.target.value})}/></label><label className="text-xs text-gray-500">To date<input type="date" className="mt-1 w-full rounded border p-2 text-sm" value={auditFilters.to} onChange={e=>setAuditFilters({...auditFilters,to:e.target.value})}/></label><div className="flex items-end gap-2"><button type="button" onClick={()=>void loadAuditLogs().catch(error=>setAuditError(error instanceof Error?error.message:'Unable to load audit logs.'))} className="rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white">Apply filters</button><button type="button" onClick={()=>{const cleared={action:'',entity_type:'',from:'',to:''};setAuditFilters(cleared);void loadAuditLogs(cleared).catch(error=>setAuditError(error instanceof Error?error.message:'Unable to load audit logs.'))}} className="rounded border px-3 py-2 text-sm">Clear</button></div></div>
           {auditLogs.length === 0 ? <p className="p-5 text-sm text-gray-500">No audit activity recorded yet.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-gray-50 text-gray-500"><tr><th className="p-3">Time</th><th className="p-3">User</th><th className="p-3">Action</th><th className="p-3">Record</th><th className="p-3">Details</th></tr></thead><tbody>{auditLogs.map(log => <tr key={log.id} className="border-t"><td className="whitespace-nowrap p-3">{new Date(log.created_at).toLocaleString('en-IN')}</td><td className="p-3">{log.actor}</td><td className="p-3 font-medium">{log.action.replaceAll('_',' ')}</td><td className="p-3">{log.entity_type} #{log.entity_id}</td><td className="max-w-sm p-3 text-xs text-gray-600">{JSON.stringify(log.details)}</td></tr>)}</tbody></table></div>}
         </section>
       )}
