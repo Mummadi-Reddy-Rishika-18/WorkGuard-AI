@@ -54,9 +54,9 @@ class Command(BaseCommand):
                 alerts.append({
                     "key": key,
                     "category": "inventory",
-                    "severity": "critical",
-                    "title": f"Out of stock: {product.name}",
-                    "message": f"{product.name} (SKU {product.sku}) has no stock remaining.",
+                    "severity": "critical" if product.quantity <= 0 else "warning",
+                    "title": f"Low stock: {product.name}",
+                    "message": f"{product.name} (SKU {product.sku}) has {product.quantity} {product.unit} remaining; reorder level is {product.reorder_level}.",
                 })
 
             for alert in alerts:
