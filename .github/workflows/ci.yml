@@ -8,6 +8,7 @@ on:
       - feature/adaptive-business-platform
       - rbac-hardening
       - complete-workguard-phase2
+      - feature/full-platform-completion
   pull_request:
     branches:
       - main
