@@ -325,3 +325,7 @@ WORKGUARD_AI_BASE_URL = os.environ.get(
 )
 WORKGUARD_AI_MODEL = os.environ.get("WORKGUARD_AI_MODEL", "gpt-4o-mini")
 WORKGUARD_AI_TIMEOUT = float(os.environ.get("WORKGUARD_AI_TIMEOUT", "18"))
+
+WORKGUARD_AI_SHARE_COMPANY_CONTEXT = (
+    os.environ.get("WORKGUARD_AI_SHARE_COMPANY_CONTEXT", "False").lower() == "true"
+)
