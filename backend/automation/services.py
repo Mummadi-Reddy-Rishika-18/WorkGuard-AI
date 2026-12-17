@@ -99,7 +99,7 @@ def execute_workflow(workflow, actor=None):
                         defaults={
                             "description": f"The workflow identified {context['high_risk']} high-priority record flags. Verify the source records and resolve each item.",
                             "severity": "High",
-                            "assigned_to": actor,
+                            "assigned_to": actor or workflow.created_by or company.owner,
                         },
                     )
                     result = f"Created review task #{task.pk}"

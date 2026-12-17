@@ -838,15 +838,15 @@ export default function WorkflowBuilder() {
         <GitBranch size={16} className="mt-0.5 shrink-0" />
 
         <p>
-          <strong>Conditional execution:</strong> Risk Condition
-          checks the high-risk count returned by your Django risk
-          detection API. When high-risk findings exist, Manual Review
-          is marked Completed and shows the number of findings routed
-          for human verification. When no high-risk findings exist,
-          Manual Review is marked Skipped. Report Generation downloads
-          the complete seven-sheet workforce Excel report.
-          Manual Review currently records the routing result; it does
-          not assign or notify a human reviewer.
+          <strong>Workflow execution:</strong> Record-Risk Detection
+          checks for expired compliance documents and employee records
+          with missing email addresses. Risk Condition routes findings
+          to Manual Review when at least one flag is found. A review task
+          and company notification are created; manual runs assign the
+          task to the person running the workflow, while scheduled runs
+          assign it to the workflow creator or company owner. Report
+          Generation records a workflow summary. Download detailed
+          Excel or PDF reports separately from the Reports page.
         </p>
       </div>
 
