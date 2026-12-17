@@ -95,7 +95,9 @@ class RequireApiTokenMiddleware:
             return method == "GET"
 
         if path == "/api/employees/":
-            return method in ("GET", "POST")
+            return method == "GET"
+        if path == "/api/employees/create/":
+            return method == "POST"
         if path.startswith("/api/employees/update/"):
             return method in ("PUT", "PATCH", "POST")
         if path.startswith("/api/employees/delete/"):
