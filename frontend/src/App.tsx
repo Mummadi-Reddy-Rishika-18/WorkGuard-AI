@@ -108,7 +108,7 @@ interface MonthlyAnalyticsData {
 interface DashboardData {
   employees: { total: number; active: number }
   attendance: { present_today: number; absent_today: number }
-  payroll: { total_records: number; pending: number; paid: number }
+  payroll: { total_records: number; pending: number; paid: number; current_month_records?: number; current_month_pending?: number; current_month_paid?: number }
   compliance: { valid: number; expiring_soon: number; expired: number }
 }
 
@@ -1892,28 +1892,32 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                     <CalendarCheck size={17} /> Mark Attendance
                   </button>
 
-                  <button
-                    onClick={() => {
-                      setPage('Payroll')
-                      setEditingPayroll(null)
-                      setPayrollForm(initialPayrollForm)
-                      setShowPayrollModal(true)
-                    }}
-                    className={secondaryButton}
-                  >
-                    <Wallet size={17} /> Create Payroll
-                  </button>
+                  {userRole === 'Owner' && (
+                    <button
+                      onClick={() => {
+                        setPage('Payroll')
+                        setEditingPayroll(null)
+                        setPayrollForm(initialPayrollForm)
+                        setShowPayrollModal(true)
+                      }}
+                      className={secondaryButton}
+                    >
+                      <Wallet size={17} /> Create Payroll
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() => {
-                      setPage('Compliance')
-                      setComplianceForm(initialComplianceForm)
-                      setShowComplianceModal(true)
-                    }}
-                    className={secondaryButton}
-                  >
-                    <Upload size={17} /> Upload Document
-                  </button>
+                  {userRole === 'Owner' && (
+                    <button
+                      onClick={() => {
+                        setPage('Compliance')
+                        setComplianceForm(initialComplianceForm)
+                        setShowComplianceModal(true)
+                      }}
+                      className={secondaryButton}
+                    >
+                      <Upload size={17} /> Upload Document
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -1935,16 +1939,16 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
                   <SummaryCard
                     title="Monthly Payroll"
-                    value={money(monthlyExpenditure)}
-                    subtitle={`${monthlyPayroll.length} payroll records this month`}
+                    value={userRole === 'Manager' ? (dashboard?.payroll.current_month_records ?? 0) : money(monthlyExpenditure)}
+                    subtitle={userRole === 'Manager' ? 'Payroll records this month' : `${monthlyPayroll.length} payroll records this month`}
                     icon={Wallet}
                     color="bg-purple-100 text-purple-700"
                   />
 
                   <SummaryCard
                     title="Pending Payroll"
-                    value={pendingPayroll.length}
-                    subtitle={`${money(pendingAmount)} awaiting payment`}
+                    value={userRole === 'Manager' ? (dashboard?.payroll.current_month_pending ?? 0) : pendingPayroll.length}
+                    subtitle={userRole === 'Manager' ? 'Pending payroll records this month' : `${money(pendingAmount)} awaiting payment`}
                     icon={Clock}
                     color="bg-orange-100 text-orange-700"
                   />
@@ -2026,14 +2030,29 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         </p>
                       </div>
 
-                      <button
-                        onClick={() => setPage('Payroll')}
-                        className="text-sm font-semibold text-blue-600 hover:underline"
-                      >
-                        View all
-                      </button>
+                      {userRole === 'Owner' && (
+                        <button
+                          onClick={() => setPage('Payroll')}
+                          className="text-sm font-semibold text-blue-600 hover:underline"
+                        >
+                          View all
+                        </button>
+                      )}
                     </div>
 
+                    {userRole === 'Manager' ? (
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="rounded-lg bg-green-50 p-4">
+                          <p className="text-sm text-green-700">Paid records</p>
+                          <p className="mt-1 text-2xl font-bold text-green-800">{dashboard?.payroll.paid ?? 0}</p>
+                        </div>
+                        <div className="rounded-lg bg-orange-50 p-4">
+                          <p className="text-sm text-orange-700">Pending records</p>
+                          <p className="mt-1 text-2xl font-bold text-orange-800">{dashboard?.payroll.pending ?? 0}</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
                     <p className="text-sm text-gray-500">Total payroll amount</p>
                     <h3 className="mb-6 mt-1 text-3xl font-bold">
                       {money(payrollTotal)}
@@ -2074,8 +2093,10 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         </div>
                       </div>
                     </div>
+                      </>
+                    )}
 
-                    {payroll.length === 0 && (
+                    {userRole === 'Owner' && payroll.length === 0 && (
                       <p className="mt-4 text-xs text-gray-400">
                         No payroll records available yet.
                       </p>
@@ -2092,12 +2113,14 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       </p>
                     </div>
 
-                    <button
-                      onClick={() => setPage('Compliance')}
-                      className="text-sm font-semibold text-blue-600 hover:underline"
-                    >
-                      Manage documents →
-                    </button>
+                    {userRole === 'Owner' && (
+                      <button
+                        onClick={() => setPage('Compliance')}
+                        className="text-sm font-semibold text-blue-600 hover:underline"
+                      >
+                        Manage documents →
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -2107,7 +2130,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Valid Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-green-800">
-                        {documents.filter(d => d.status === 'Valid').length}
+                        {userRole === 'Manager' ? (dashboard?.compliance.valid ?? 0) : documents.filter(d => d.status === 'Valid').length}
                       </p>
                     </div>
 
@@ -2117,7 +2140,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expiring Soon</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-orange-800">
-                        {documents.filter(d => d.status === 'Expiring Soon').length}
+                        {userRole === 'Manager' ? (dashboard?.compliance.expiring_soon ?? 0) : documents.filter(d => d.status === 'Expiring Soon').length}
                       </p>
                     </div>
 
@@ -2127,7 +2150,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expired Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-red-800">
-                        {documents.filter(d => d.status === 'Expired').length}
+                        {userRole === 'Manager' ? (dashboard?.compliance.expired ?? 0) : documents.filter(d => d.status === 'Expired').length}
                       </p>
                     </div>
                   </div>
