@@ -90,6 +90,24 @@ class RequireApiTokenMiddleware:
         return False
 
     @staticmethod
+    def module_permission_for_request(path, method):
+        if path == "/api/inventory/":
+            return "inventory.view" if method == "GET" else ("inventory.manage_products" if method == "POST" else None)
+        if path == "/api/inventory/movement/":
+            return "inventory.stock_update" if method == "POST" else None
+        if path == "/api/inventory/suppliers/":
+            return "inventory.manage_suppliers" if method in ("GET", "POST") else None
+        if path == "/api/sales/":
+            return "sales.view" if method == "GET" else ("sales.create_invoice" if method == "POST" else None)
+        if path == "/api/sales/analytics/":
+            return "sales.view_analytics" if method == "GET" else None
+        if path.startswith("/api/sales/") and path.endswith("/invoice/pdf/"):
+            return "sales.view" if method == "GET" else None
+        if path.startswith("/api/sales/") and path.endswith("/refund/"):
+            return "sales.refund" if method == "POST" else None
+        return None
+
+    @staticmethod
     def manager_route_allowed(path, method):
         if path == "/api/me/":
             return method == "GET"
@@ -224,17 +242,17 @@ class RequireApiTokenMiddleware:
         if request.path in ("/api/auth/logout/", "/api/auth/change-password/"):
             return self.get_response(request)
 
-        # Inventory and Sales & Billing expose stock, pricing, invoices,
-        # customer transactions and revenue. These are Owner-only modules.
-        # Do not rely on hiding their navigation items in the frontend.
-        if (
-            request.path.startswith("/api/inventory/")
-            or request.path.startswith("/api/sales/")
-        ) and role != self.OWNER:
-            return JsonResponse(
-                {"detail": "Only the business Owner can access Inventory and Sales & Billing."},
-                status=403,
-            )
+        # Inventory and Sales APIs are granted per membership by the Owner.
+        # Every route and HTTP method is mapped to one explicit capability.
+        is_module_route = request.path.startswith(("/api/inventory/", "/api/sales/"))
+        if is_module_route:
+            from .permissions import has_module_permission
+            required_permission = self.module_permission_for_request(request.path, request.method)
+            if not required_permission or not has_module_permission(request, required_permission):
+                return JsonResponse(
+                    {"detail": "You do not have permission for this Inventory or Sales action."},
+                    status=403,
+                )
 
         enabled_modules = set(company.enabled_modules or ["workforce"])
         if request.path.startswith("/api/inventory/") and "inventory" not in enabled_modules:
@@ -266,7 +284,7 @@ class RequireApiTokenMiddleware:
                 request.employee = employee
                 employee_token = set_current_employee_id(employee.pk)
 
-                if not self.employee_route_allowed(request.path, request.method):
+                if not is_module_route and not self.employee_route_allowed(request.path, request.method):
                     return JsonResponse(
                         {"detail": "You do not have permission to access this company-management feature."},
                         status=403,
@@ -274,7 +292,7 @@ class RequireApiTokenMiddleware:
             else:
                 request.employee = None
 
-            if role == self.MANAGER and not self.manager_route_allowed(
+            if role == self.MANAGER and not is_module_route and not self.manager_route_allowed(
                 request.path, request.method
             ):
                 return JsonResponse(
