@@ -35,7 +35,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
-      - run: python manage.py test accounts.tests sales.tests dashboard.tests automation.tests reports.tests
+      - run: python manage.py test
 
   frontend:
     runs-on: ubuntu-latest
@@ -51,3 +51,4 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+      - run: npm run lint
