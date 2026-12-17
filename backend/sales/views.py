@@ -838,7 +838,8 @@ def refund_sale(request, sale_id):
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed."}, status=405)
     if not has_module_permission(request, "sales.refund"):
-        return JsonResponse({"detail": "You are not authorized to refund invoices."}, status=403)
+        return JsonResponse({"detail": "You are not authorized to request refunds."}, status=403)
+    return JsonResponse({"detail": "Direct refunds are disabled. Submit a refund request for Owner approval."}, status=410)
     try:
         with transaction.atomic():
             sale = Sale.objects.select_for_update().filter(company=request.company, pk=sale_id).first()
@@ -902,7 +903,7 @@ def refund_requests(request):
             sale = Sale.objects.select_for_update().filter(pk=data.get("sale_id"), company=request.company).first()
             if not sale or sale.payment_status == "Refunded":
                 return JsonResponse({"detail": "Paid invoice not found or already fully refunded."}, status=404)
-            if sale.payment_status not in ("Paid", "Partial"):
+            if sale.payment_status != "Paid":
                 return JsonResponse({"detail": "Only paid invoices can be refunded."}, status=409)
             reserved_amount = RefundRequest.objects.filter(sale=sale).exclude(status=RefundRequest.REJECTED).aggregate(total=Sum("amount"))["total"] or Decimal("0")
             if reserved_amount + amount > sale.total:
