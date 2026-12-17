@@ -12,6 +12,8 @@ def employee_list(request):
         return JsonResponse({'error': 'Only GET method is allowed'}, status=405)
 
     employees = Employee.objects.all().order_by('id')
+    if request.company_role == 'Manager':
+        employees = employees.filter(manager=request.user)
 
     data = []
 
