@@ -11,6 +11,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from employees.models import Employee
 from .models import AccountProfile, CompanyMembership
+from .permissions import MODULE_PERMISSION_LABELS, audit_event
 
 User = get_user_model()
 
@@ -33,7 +34,7 @@ def team_members(request):
         return JsonResponse({"current_role": role, "members": [{
             "id": row.pk, "name": row.user.get_full_name() or row.user.email or row.user.username,
             "email": row.user.email, "role": row.role,
-            "active": row.is_active and row.user.is_active, "created_at": row.created_at.isoformat()
+            "active": row.is_active and row.user.is_active, "module_permissions": row.module_permissions or [], "created_at": row.created_at.isoformat()
         } for row in rows]})
     if role != CompanyMembership.ROLE_OWNER:
         return JsonResponse({"detail": "Only the Owner can create Manager and Employee accounts."}, status=403)
@@ -70,7 +71,7 @@ def team_members(request):
             user.first_name, user.last_name = parts[0], parts[1] if len(parts) > 1 else ""
             user.save(update_fields=["first_name", "last_name"])
             AccountProfile.objects.create(user=user, email_verified=True, must_change_password=True)
-            CompanyMembership.objects.create(company=company, user=user, role=role_to_create, is_active=True)
+            CompanyMembership.objects.create(company=company, user=user, role=role_to_create, is_active=True, module_permissions=[])
     except IntegrityError:
         return JsonResponse({"detail": "Could not create this account because the email or membership is already in use."}, status=400)
     return JsonResponse({"message": f"{role_to_create} account created successfully.", "member": {"id": user.pk, "name": name, "email": email, "role": role_to_create}, "temporary_password": temporary_password, "password_note": "Copy this temporary password now and share it securely. It is shown only once. The user must change it at first login."}, status=201)
@@ -161,3 +162,40 @@ def manager_assignments(request):
         })
     except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
         return JsonResponse({"detail": "Provide a valid employee_id and manager_id."}, status=400)
+
+
+@csrf_exempt
+@require_http_methods(["PATCH"])
+def set_member_module_permissions(request, membership_id):
+    company, role = _company_role(request)
+    if company is None or role != CompanyMembership.ROLE_OWNER:
+        return JsonResponse({"detail": "Only the Owner can manage module permissions."}, status=403)
+    try:
+        data = json.loads(request.body or b"{}")
+        permissions = data.get("permissions")
+        if not isinstance(permissions, list) or any(not isinstance(item, str) for item in permissions):
+            raise ValueError
+        if len(set(permissions)) != len(permissions) or any(item not in MODULE_PERMISSION_LABELS for item in permissions):
+            return JsonResponse({"detail": "One or more module permissions are invalid."}, status=400)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError, AttributeError):
+        return JsonResponse({"detail": "Provide permissions as a list of valid permission keys."}, status=400)
+    member = CompanyMembership.objects.select_related("user").filter(pk=membership_id, company=company).first()
+    if member is None:
+        return JsonResponse({"detail": "Team member not found."}, status=404)
+    if member.role == CompanyMembership.ROLE_OWNER or member.user_id == company.owner_id:
+        return JsonResponse({"detail": "Owner permissions cannot be changed."}, status=400)
+    enabled = set(company.enabled_modules or ["workforce"])
+    for permission in permissions:
+        module = permission.split(".", 1)[0]
+        if module not in enabled:
+            return JsonResponse({"detail": f"Enable the {module} module in Business Settings before assigning its permissions."}, status=400)
+    previous = member.module_permissions or []
+    member.module_permissions = sorted(set(permissions))
+    member.save(update_fields=["module_permissions"])
+    audit_event(request, "MODULE_PERMISSIONS_UPDATED", "CompanyMembership", member.pk, {
+        "member_email": member.user.email,
+        "role": member.role,
+        "previous_permissions": previous,
+        "new_permissions": member.module_permissions,
+    })
+    return JsonResponse({"message": "Module permissions updated successfully.", "member_id": member.pk, "permissions": member.module_permissions})
