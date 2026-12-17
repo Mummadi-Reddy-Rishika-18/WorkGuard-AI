@@ -191,3 +191,103 @@ class TenantManagerIsolationTests(TestCase):
 
         finally:
             reset_current_employee_id(token)
+
+from rest_framework.authtoken.models import Token
+
+from accounts.models import AccountProfile, CompanyMembership
+
+
+class RoleAccessTests(TestCase):
+    def setUp(self):
+        self.owner = self.make_user("owner-role@example.test")
+        self.manager = self.make_user("manager-role@example.test")
+        self.other_manager = self.make_user("other-manager-role@example.test")
+        self.employee_user = self.make_user("worker-role@example.test")
+
+        self.company = Company.objects.create(name="Role Test Company", owner=self.owner)
+        CompanyMembership.objects.create(company=self.company, user=self.owner, role=CompanyMembership.ROLE_OWNER)
+        CompanyMembership.objects.create(company=self.company, user=self.manager, role=CompanyMembership.ROLE_MANAGER)
+        CompanyMembership.objects.create(company=self.company, user=self.other_manager, role=CompanyMembership.ROLE_MANAGER)
+        CompanyMembership.objects.create(company=self.company, user=self.employee_user, role=CompanyMembership.ROLE_EMPLOYEE)
+
+        self.assigned_employee = self.make_employee(
+            "WG001", "Assigned Worker", "worker-role@example.test", self.manager
+        )
+        self.unassigned_employee = self.make_employee(
+            "WG002", "Other Worker", "other-worker-role@example.test", self.other_manager
+        )
+        Attendance.objects.create(employee=self.assigned_employee, date=date(2026, 12, 1), status="Present")
+        Attendance.objects.create(employee=self.unassigned_employee, date=date(2026, 12, 1), status="Present")
+
+    def make_user(self, email):
+        user = get_user_model().objects.create_user(
+            username=email,
+            email=email,
+            password="Strong-Test-Password-2026!",
+        )
+        AccountProfile.objects.create(user=user, email_verified=True)
+        return user
+
+    def make_employee(self, code, name, email, manager):
+        return Employee.objects.create(
+            company=self.company,
+            manager=manager,
+            employee_id=code,
+            full_name=name,
+            email=email,
+            phone="9000000000",
+            department="Operations",
+            designation="Staff",
+            joining_date=date(2026, 1, 1),
+            monthly_salary="25000.00",
+            status="Active",
+        )
+
+    def authenticate(self, user):
+        token, _ = Token.objects.get_or_create(user=user)
+        self.client.defaults["HTTP_AUTHORIZATION"] = f"Token {token.key}"
+
+    def test_manager_sees_only_assigned_employees_and_attendance(self):
+        self.authenticate(self.manager)
+        employees_response = self.client.get("/api/employees/")
+        self.assertEqual(employees_response.status_code, 200)
+        employees = employees_response.json()["employees"]
+        self.assertEqual([item["employee_id"] for item in employees], ["WG001"])
+        self.assertIsNone(employees[0]["monthly_salary"])
+
+        attendance_response = self.client.get("/api/attendance/")
+        self.assertEqual(attendance_response.status_code, 200)
+        attendance = attendance_response.json()["attendance"]
+        self.assertEqual([item["employee_id"] for item in attendance], ["WG001"])
+
+    def test_manager_cannot_access_payroll(self):
+        self.authenticate(self.manager)
+        response = self.client.get("/api/payroll/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_employee_sees_only_own_attendance(self):
+        self.authenticate(self.employee_user)
+        response = self.client.get("/api/attendance/")
+        self.assertEqual(response.status_code, 200)
+        attendance = response.json()["attendance"]
+        self.assertEqual([item["employee_id"] for item in attendance], ["WG001"])
+
+    def test_owner_can_assign_employee_to_manager(self):
+        self.authenticate(self.owner)
+        response = self.client.post(
+            "/api/auth/team/assignments/",
+            data={"employee_id": self.unassigned_employee.pk, "manager_id": self.manager.pk},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.unassigned_employee.refresh_from_db()
+        self.assertEqual(self.unassigned_employee.manager_id, self.manager.pk)
+
+    def test_manager_cannot_change_employee_assignments(self):
+        self.authenticate(self.manager)
+        response = self.client.post(
+            "/api/auth/team/assignments/",
+            data={"employee_id": self.unassigned_employee.pk, "manager_id": self.manager.pk},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
