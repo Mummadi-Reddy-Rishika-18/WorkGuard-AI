@@ -11,7 +11,7 @@ import json
 def attendance_list(request):
     records = Attendance.objects.select_related(
         'employee'
-    ).all().order_by('-date', '-id')
+    ).filter(employee__company=request.company).all().order_by('-date', '-id')
     if request.company_role == 'Manager':
         records = records.filter(employee__manager=request.user)
     elif request.company_role == 'Employee':
@@ -56,6 +56,7 @@ def attendance_create(request):
 
         try:
             employee = Employee.objects.get(
+                company=request.company,
                 employee_id=employee_id,
                 **({'manager': request.user} if request.company_role == 'Manager' else {})
             )
@@ -123,7 +124,9 @@ def attendance_update(request, pk):
         body = json.loads(request.body)
 
         record = get_object_or_404(
-            Attendance.objects.select_related('employee'),
+            Attendance.objects.select_related('employee').filter(
+                employee__company=request.company
+            ),
             pk=pk,
             **({'employee__manager': request.user} if request.company_role == 'Manager' else {})
         )
@@ -145,6 +148,7 @@ def attendance_update(request, pk):
 
         try:
             employee = Employee.objects.get(
+                company=request.company,
                 employee_id=employee_id,
                 **({'manager': request.user} if request.company_role == 'Manager' else {})
             )
@@ -212,7 +216,9 @@ def attendance_delete(request, pk):
         }, status=405)
 
     record = get_object_or_404(
-        Attendance.objects.select_related('employee'),
+        Attendance.objects.select_related('employee').filter(
+            employee__company=request.company
+        ),
         pk=pk,
         **({'employee__manager': request.user} if request.company_role == 'Manager' else {})
     )
