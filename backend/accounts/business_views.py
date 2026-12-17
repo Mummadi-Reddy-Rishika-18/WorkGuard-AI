@@ -87,11 +87,11 @@ def business_settings(request):
         )
 
     # Only Admin can update settings
-    if request.company_role != CompanyMembership.ROLE_ADMIN:
+    if request.company_role != CompanyMembership.ROLE_OWNER:
         return JsonResponse(
             {
                 "detail": (
-                    "Only the business owner or Admin "
+                    "Only the business Owner "
                     "can change business settings."
                 )
             },

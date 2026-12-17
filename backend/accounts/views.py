@@ -18,7 +18,7 @@ from django.views.decorators.http import require_POST
 
 from rest_framework.authtoken.models import Token
 
-from .models import AccountProfile, Company
+from .models import AccountProfile, Company, CompanyMembership
 
 
 logger = logging.getLogger(__name__)
@@ -327,17 +327,47 @@ def login(request):
             )
 
     token, _ = Token.objects.get_or_create(user=user)
+    membership = CompanyMembership.objects.select_related("company").filter(user=user, is_active=True).first()
+    company = membership.company if membership else Company.objects.filter(owner=user).first()
+    profile = getattr(user, "account_profile", None)
+    return JsonResponse({
+        "token": token.key,
+        "user": {"id": user.pk, "email": user.email, "name": user.get_full_name() or user.email},
+        "company": {"id": company.pk, "name": company.name} if company else None,
+        "role": membership.role if membership else (CompanyMembership.ROLE_OWNER if company else None),
+        "must_change_password": bool(profile and profile.must_change_password),
+    })
 
-    return JsonResponse(
-        {
-            "token": token.key,
-            "user": {
-                "id": user.pk,
-                "email": user.email,
-                "name": user.get_full_name() or user.email,
-            },
-        }
-    )
+
+@csrf_exempt
+@require_POST
+def change_password(request):
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Token "):
+        return JsonResponse({"detail": "Authentication required."}, status=401)
+    try:
+        token = Token.objects.select_related("user").get(key=authorization.split(" ", 1)[1].strip(), user__is_active=True)
+    except Token.DoesNotExist:
+        return JsonResponse({"detail": "Invalid or expired authentication token."}, status=401)
+    data = read_payload(request)
+    if data is None:
+        return JsonResponse({"detail": "Send valid JSON."}, status=400)
+    user = token.user
+    if not user.check_password(str(data.get("current_password", ""))):
+        return JsonResponse({"detail": "Current temporary password is incorrect."}, status=400)
+    password = str(data.get("new_password", ""))
+    if not password or password != str(data.get("confirm_password", "")):
+        return JsonResponse({"detail": "New password and confirmation must match."}, status=400)
+    try:
+        validate_password(password, user=user)
+    except ValidationError as exc:
+        return JsonResponse({"detail": " ".join(exc.messages)}, status=400)
+    user.set_password(password)
+    user.save(update_fields=["password"])
+    profile, _ = AccountProfile.objects.get_or_create(user=user)
+    profile.must_change_password = False
+    profile.save(update_fields=["must_change_password"])
+    return JsonResponse({"message": "Password changed successfully.", "must_change_password": False})
 
 
 # --------------------------------------------------

@@ -10,6 +10,7 @@ class AccountProfile(models.Model):
         related_name="account_profile"
     )
     email_verified = models.BooleanField(default=False)
+    must_change_password = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -55,15 +56,12 @@ class Company(models.Model):
 
 
 class CompanyMembership(models.Model):
-    ROLE_ADMIN = "Admin"
-    ROLE_HR = "HR Manager"
+    ROLE_OWNER = "Owner"
+    ROLE_MANAGER = "Manager"
     ROLE_EMPLOYEE = "Employee"
-
-    ROLE_CHOICES = [
-        (ROLE_ADMIN, "Admin"),
-        (ROLE_HR, "HR Manager"),
-        (ROLE_EMPLOYEE, "Employee"),
-    ]
+    ROLE_ADMIN = ROLE_OWNER
+    ROLE_HR = ROLE_MANAGER
+    ROLE_CHOICES = [(ROLE_OWNER, "Owner"), (ROLE_MANAGER, "Manager"), (ROLE_EMPLOYEE, "Employee")]
 
     company = models.ForeignKey(
         Company,
