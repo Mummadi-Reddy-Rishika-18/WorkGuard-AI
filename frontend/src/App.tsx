@@ -1383,11 +1383,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
   // Use local calendar dates for notification expiry checks.
   // Comparing YYYY-MM-DD strings avoids timezone shifts from parsing date-only values.
-  const notificationToday = [
-    new Date().getFullYear(),
-    String(new Date().getMonth() + 1).padStart(2, '0'),
-    String(new Date().getDate()).padStart(2, '0'),
-  ].join('-')
+  const notificationToday = getBusinessDateString()
 
   function getDocumentExpiryStatus(document: ComplianceDocument): 'Expired' | 'Expiring Soon' | null {
     if (!document.expiry_date) return null
