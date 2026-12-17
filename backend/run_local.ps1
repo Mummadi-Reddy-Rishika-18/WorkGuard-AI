@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-# Run Django locally over HTTP, without changing production settings.
+# Run Django locally over HTTP on port 8010, without changing production settings.
 Set-Location $PSScriptRoot
 
 $python = Join-Path $PSScriptRoot "venv\Scripts\python.exe"
@@ -14,5 +14,5 @@ if (-not (Test-Path $python)) {
 $env:DJANGO_DEBUG = "true"
 $env:DJANGO_SECURE_SSL_REDIRECT = "false"
 
-Write-Host "Starting WorkGuard AI backend at http://127.0.0.1:8000/" -ForegroundColor Green
-& $python manage.py runserver
+Write-Host "Starting WorkGuard AI backend at http://127.0.0.1:8010/" -ForegroundColor Green
+& $python manage.py runserver 127.0.0.1:8010
