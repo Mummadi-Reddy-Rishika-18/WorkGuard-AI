@@ -105,6 +105,10 @@ class RequireApiTokenMiddleware:
             return "sales.view_analytics" if method == "GET" else None
         if path.startswith("/api/sales/") and path.endswith("/invoice/pdf/"):
             return "sales.view" if method == "GET" else None
+        if path == "/api/sales/refunds/":
+            return "sales.refund" if method in ("GET", "POST") else None
+        if path.startswith("/api/sales/refunds/") and path.endswith("/review/"):
+            return "sales.refund" if method == "POST" else None
         if path.startswith("/api/sales/") and path.endswith("/refund/"):
             return "sales.refund" if method == "POST" else None
         return None
