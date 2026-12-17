@@ -23,6 +23,18 @@ def supplier_data(supplier):
     }
 
 
+def non_negative_amount(value):
+    amount = Decimal(str(value))
+    if (
+        not amount.is_finite()
+        or amount < 0
+        or max(0, -amount.as_tuple().exponent) > 2
+        or amount.adjusted() >= 10
+    ):
+        raise ValueError("Amounts must be non-negative and have at most 10 integer and 2 decimal digits.")
+    return amount
+
+
 def product_data(product, include_cost=False):
     today = timezone.localdate()
     expiry_status = "No expiry date"
@@ -68,22 +80,31 @@ def products(request):
         return JsonResponse({"detail": "Method not allowed."}, status=405)
     try:
         data = json.loads(request.body or "{}")
+        if not isinstance(data, dict):
+            return JsonResponse({"detail": "Send a valid JSON object."}, status=400)
+
+        name = str(data.get("name") or "").strip()
+        sku = str(data.get("sku") or "").strip()
+        if not name or len(name) > 160 or not sku or len(sku) > 60:
+            return JsonResponse({"detail": "Product name and SKU are required (maximum 160 and 60 characters)."}, status=400)
+
         supplier = None
         if data.get("supplier_id"):
             supplier = Supplier.objects.get(pk=data["supplier_id"], company=company)
+
         expiry_date = data.get("expiry_date") or None
         product = Product.objects.create(
             company=company,
             supplier=supplier,
-            name=str(data["name"]).strip(),
-            sku=str(data["sku"]).strip(),
-            category=data.get("category", ""),
-            description=data.get("description", ""),
-            unit=data.get("unit", "piece"),
-            quantity=Decimal(str(data.get("quantity", 0))),
-            reorder_level=Decimal(str(data.get("reorder_level", 5))),
-            cost_price=Decimal(str(data.get("cost_price", 0))) if request.company_role == "Owner" else Decimal("0.00"),
-            selling_price=Decimal(str(data.get("selling_price", 0))) if request.company_role == "Owner" else Decimal("0.00"),
+            name=name,
+            sku=sku,
+            category=str(data.get("category") or "").strip(),
+            description=str(data.get("description") or "").strip(),
+            unit=str(data.get("unit") or "piece").strip(),
+            quantity=non_negative_amount(data.get("quantity", 0)),
+            reorder_level=non_negative_amount(data.get("reorder_level", 5)),
+            cost_price=non_negative_amount(data.get("cost_price", 0)) if request.company_role == "Owner" else Decimal("0.00"),
+            selling_price=non_negative_amount(data.get("selling_price", 0)) if request.company_role == "Owner" else Decimal("0.00"),
             expiry_date=expiry_date,
         )
         audit_event(request, "INVENTORY_PRODUCT_CREATED", "Product", product.pk, {"sku": product.sku, "name": product.name})
@@ -93,7 +114,7 @@ def products(request):
     except Supplier.DoesNotExist:
         return JsonResponse({"detail": "Supplier not found in this business."}, status=400)
     except (KeyError, ValueError, InvalidOperation, TypeError):
-        return JsonResponse({"detail": "Provide a product name, SKU and valid stock, prices and expiry date."}, status=400)
+        return JsonResponse({"detail": "Provide a product name, SKU and valid non-negative stock, prices and expiry date (maximum two decimal places)."}, status=400)
     except IntegrityError:
         return JsonResponse({"detail": "A product with this SKU already exists."}, status=409)
 

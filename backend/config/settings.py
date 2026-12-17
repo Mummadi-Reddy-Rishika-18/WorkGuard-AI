@@ -172,7 +172,7 @@ STORAGES = {
 FRONTEND_URL = os.environ.get(
     "FRONTEND_URL",
     (
-        "http://localhost:8501"
+        "http://localhost:5173"
         if DEBUG
         else "https://workguard-ai-ha8bux6926ymmmq6rlqqpc.streamlit.app"
     ),

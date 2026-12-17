@@ -6,6 +6,7 @@ from .models import Attendance
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
 import json
+from datetime import date
 
 
 def attendance_list(request):
@@ -47,6 +48,7 @@ def attendance_create(request):
 
         employee_id = body.get('employee_id')
         attendance_date = body.get('date')
+        status = body.get('status', 'Present')
 
         if not employee_id or not attendance_date:
             return JsonResponse(
@@ -55,14 +57,23 @@ def attendance_create(request):
             )
 
         try:
+            attendance_date = date.fromisoformat(str(attendance_date))
+        except (TypeError, ValueError):
+            return JsonResponse({'error': 'Enter a valid date in YYYY-MM-DD format.'}, status=400)
+
+        if status not in dict(Attendance.STATUS_CHOICES):
+            return JsonResponse({'error': 'Select a valid attendance status.'}, status=400)
+
+        try:
             employee = Employee.objects.get(
                 company=request.company,
                 employee_id=employee_id,
+                status='Active',
                 **({'manager': request.user} if request.company_role == 'Manager' else {})
             )
         except Employee.DoesNotExist:
             return JsonResponse(
-                {'error': 'Employee not found'},
+                {'error': 'Active employee not found'},
                 status=404
             )
 
@@ -85,7 +96,7 @@ def attendance_create(request):
             date=attendance_date,
             check_in=body.get('check_in') or None,
             check_out=body.get('check_out') or None,
-            status=body.get('status', 'Present'),
+            status=status,
             remarks=body.get('remarks', '')
         )
 
@@ -131,32 +142,39 @@ def attendance_update(request, pk):
             **({'employee__manager': request.user} if request.company_role == 'Manager' else {})
         )
 
-        employee_id = body.get(
-            'employee_id',
-            record.employee.employee_id
-        )
-        attendance_date = body.get(
-            'date',
-            record.date.isoformat()
-        )
+        employee_id = body.get('employee_id')
+        attendance_date = body.get('date', record.date.isoformat())
 
-        if not employee_id or not attendance_date:
+        if not attendance_date:
             return JsonResponse(
-                {'error': 'Employee and date are required'},
+                {'error': 'Attendance date is required'},
                 status=400
             )
 
         try:
-            employee = Employee.objects.get(
-                company=request.company,
-                employee_id=employee_id,
-                **({'manager': request.user} if request.company_role == 'Manager' else {})
-            )
-        except Employee.DoesNotExist:
-            return JsonResponse(
-                {'error': 'Employee not found'},
-                status=404
-            )
+            attendance_date = date.fromisoformat(str(attendance_date))
+        except (TypeError, ValueError):
+            return JsonResponse({'error': 'Enter a valid date in YYYY-MM-DD format.'}, status=400)
+
+        status = body.get('status', record.status)
+        if status not in dict(Attendance.STATUS_CHOICES):
+            return JsonResponse({'error': 'Select a valid attendance status.'}, status=400)
+
+        if employee_id:
+            try:
+                employee = Employee.objects.get(
+                    company=request.company,
+                    employee_id=employee_id,
+                    status='Active',
+                    **({'manager': request.user} if request.company_role == 'Manager' else {})
+                )
+            except Employee.DoesNotExist:
+                return JsonResponse(
+                    {'error': 'Active employee not found'},
+                    status=404
+                )
+        else:
+            employee = record.employee
 
         # Prevent conflicts with another attendance record
         duplicate = Attendance.objects.filter(
@@ -176,7 +194,7 @@ def attendance_update(request, pk):
         record.date = attendance_date
         record.check_in = body.get('check_in') or None
         record.check_out = body.get('check_out') or None
-        record.status = body.get('status', record.status)
+        record.status = status
         record.remarks = body.get('remarks', record.remarks)
 
         record.save()

@@ -179,9 +179,20 @@ const initialEmployeeForm = {
   status: 'Active',
 }
 
+const getBusinessDateString = () => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
 const initialAttendanceForm = {
   employee_id: '',
-  date: new Date().toISOString().slice(0, 10),
+  date: getBusinessDateString(),
   check_in: '',
   check_out: '',
   status: 'Present',
@@ -442,7 +453,7 @@ function App() {
   useEffect(() => {
     if (userRole === 'Employee' && page !== 'Employee Portal' && !(page === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) && !(page === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))) setPage('Employee Portal')
     if (userRole && userRole !== 'Employee' && page === 'Employee Portal') setPage('Dashboard')
-  }, [userRole, page])
+  }, [userRole, page, enabledModules, modulePermissions])
 
   async function runRiskDetection() {
     setRiskLoading(true)
@@ -1306,7 +1317,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     )
   )
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = getBusinessDateString()
   const todayAttendance = attendance.filter(record => record.date === today)
 
   const todayPresent = todayAttendance.filter(
@@ -1372,11 +1383,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
   // Use local calendar dates for notification expiry checks.
   // Comparing YYYY-MM-DD strings avoids timezone shifts from parsing date-only values.
-  const notificationToday = [
-    new Date().getFullYear(),
-    String(new Date().getMonth() + 1).padStart(2, '0'),
-    String(new Date().getDate()).padStart(2, '0'),
-  ].join('-')
+  const notificationToday = getBusinessDateString()
 
   function getDocumentExpiryStatus(document: ComplianceDocument): 'Expired' | 'Expiring Soon' | null {
     if (!document.expiry_date) return null
