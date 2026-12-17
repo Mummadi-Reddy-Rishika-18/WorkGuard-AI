@@ -179,9 +179,20 @@ const initialEmployeeForm = {
   status: 'Active',
 }
 
+const getBusinessDateString = () => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
 const initialAttendanceForm = {
   employee_id: '',
-  date: new Date().toISOString().slice(0, 10),
+  date: getBusinessDateString(),
   check_in: '',
   check_out: '',
   status: 'Present',
@@ -1306,7 +1317,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     )
   )
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = getBusinessDateString()
   const todayAttendance = attendance.filter(record => record.date === today)
 
   const todayPresent = todayAttendance.filter(
