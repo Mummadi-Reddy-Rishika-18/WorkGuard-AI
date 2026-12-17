@@ -10,11 +10,12 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 
 from accounts.models import AccountProfile, Company, CompanyMembership
-from automation.models import WorkflowDefinition, WorkflowRun
+from automation.models import WorkflowDefinition, WorkflowRun, ReviewTask
 from accounts.models import BusinessNotification
 from employees.models import Employee
 from compliance.models import ComplianceDocument
 from inventory.models import Product
+from automation.services import execute_workflow
 
 
 class WorkflowApiIntegrationTests(TestCase):
@@ -138,6 +139,105 @@ class WorkflowApiIntegrationTests(TestCase):
         workflow.refresh_from_db()
         self.assertEqual(WorkflowRun.objects.filter(workflow=workflow, status="Completed").count(), 1)
         self.assertGreater(workflow.next_run_at, timezone.now())
+
+    def test_risk_workflow_creates_assigned_review_task_and_notification(self):
+        today = timezone.localdate()
+        employee = Employee.objects.create(
+            company=self.company,
+            employee_id="AUTO-RISK-001",
+            full_name="Risk Review Employee",
+            email="risk.review@example.test",
+            phone="9000000001",
+            department="Operations",
+            designation="Staff",
+            joining_date=today - timedelta(days=90),
+            monthly_salary=Decimal("20000.00"),
+            status="Active",
+        )
+        ComplianceDocument.objects.create(
+            employee=employee,
+            document_type="Employment Agreement",
+            document_name="Expired Agreement",
+            issue_date=today - timedelta(days=365),
+            expiry_date=today - timedelta(days=1),
+        )
+        definition = {
+            "nodes": [
+                {"id": "risk", "data": {"kind": "risk"}},
+                {"id": "condition", "data": {"kind": "condition"}},
+                {"id": "review", "data": {"kind": "review"}},
+            ],
+            "edges": [
+                {"source": "risk", "target": "condition"},
+                {"source": "condition", "target": "review"},
+            ],
+        }
+        workflow = WorkflowDefinition.objects.create(
+            company=self.company,
+            created_by=self.owner,
+            name="Risk review workflow",
+            definition=definition,
+        )
+
+        run = execute_workflow(workflow, actor=self.manager)
+
+        self.assertEqual(run.status, "Completed")
+        task = ReviewTask.objects.get(workflow_run=run)
+        self.assertEqual(task.assigned_to, self.manager)
+        self.assertEqual(
+            BusinessNotification.objects.filter(
+                company=self.company,
+                dedup_key=f"workflow-run-{run.pk}",
+            ).count(),
+            1,
+        )
+
+    def test_scheduled_risk_review_assigns_workflow_creator(self):
+        today = timezone.localdate()
+        employee = Employee.objects.create(
+            company=self.company,
+            employee_id="AUTO-RISK-002",
+            full_name="Scheduled Risk Employee",
+            email="scheduled.risk@example.test",
+            phone="9000000002",
+            department="Operations",
+            designation="Staff",
+            joining_date=today - timedelta(days=90),
+            monthly_salary=Decimal("20000.00"),
+            status="Active",
+        )
+        ComplianceDocument.objects.create(
+            employee=employee,
+            document_type="Employment Agreement",
+            document_name="Expired Agreement",
+            issue_date=today - timedelta(days=365),
+            expiry_date=today - timedelta(days=1),
+        )
+        definition = {
+            "nodes": [
+                {"id": "risk", "data": {"kind": "risk"}},
+                {"id": "condition", "data": {"kind": "condition"}},
+                {"id": "review", "data": {"kind": "review"}},
+            ],
+            "edges": [
+                {"source": "risk", "target": "condition"},
+                {"source": "condition", "target": "review"},
+            ],
+        }
+        workflow = WorkflowDefinition.objects.create(
+            company=self.company,
+            created_by=self.owner,
+            name="Scheduled risk review workflow",
+            definition=definition,
+            interval_minutes=60,
+            next_run_at=timezone.now() - timedelta(minutes=5),
+        )
+
+        call_command("run_scheduled_workflows", stdout=StringIO())
+
+        run = WorkflowRun.objects.get(workflow=workflow)
+        task = ReviewTask.objects.get(workflow_run=run)
+        self.assertEqual(task.assigned_to, self.owner)
 
     def test_workflow_data_is_company_scoped(self):
         other_owner = get_user_model().objects.create_user(
