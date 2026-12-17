@@ -92,7 +92,6 @@ def run_workflow(request, workflow_id):
     if item is None:
         return JsonResponse({"detail": "Workflow not found."}, status=404)
     run = execute_workflow(item, actor=request.user)
-    status = 200 if run.status == "Completed" else 500
     return JsonResponse({
         "run": {
             "id": run.id, "status": run.status, "result": run.result,
