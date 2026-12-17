@@ -10,7 +10,7 @@ class Sale(models.Model):
     discount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     tax = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     total = models.DecimalField(max_digits=14, decimal_places=2)
-    payment_status = models.CharField(max_length=20, choices=[("Paid", "Paid"), ("Pending", "Pending"), ("Partial", "Partial")], default="Paid")
+    payment_status = models.CharField(max_length=20, choices=[("Paid", "Paid"), ("Pending", "Pending"), ("Partial", "Partial"), ("Refunded", "Refunded")], default="Paid")
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         ordering = ["-created_at"]
