@@ -67,6 +67,8 @@ class RequireApiTokenMiddleware:
     def employee_route_allowed(path, method):
         if path == "/api/me/":
             return method in ("GET", "PATCH")
+        if path == "/api/auth/notifications/":
+            return method in ("GET", "POST")
 
         if path in (
             "/api/attendance/",
@@ -117,6 +119,8 @@ class RequireApiTokenMiddleware:
     def manager_route_allowed(path, method):
         if path == "/api/me/":
             return method == "GET"
+        if path == "/api/auth/notifications/":
+            return method in ("GET", "POST")
 
         if path == "/api/employees/":
             return method == "GET"
