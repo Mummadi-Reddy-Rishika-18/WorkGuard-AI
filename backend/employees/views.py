@@ -60,10 +60,12 @@ def employee_create(request):
         if not isinstance(body, dict):
             return JsonResponse({"error": "Invalid JSON data"}, status=400)
 
-        required = (
+        required = [
             "employee_id", "full_name", "email", "phone",
-            "department", "designation", "joining_date", "monthly_salary",
-        )
+            "department", "designation", "joining_date",
+        ]
+        if request.company_role == "Owner":
+            required.append("monthly_salary")
         missing = [field for field in required if not body.get(field)]
         if missing:
             return JsonResponse({"error": f"{missing[0]} is required"}, status=400)
@@ -79,7 +81,9 @@ def employee_create(request):
             department=str(body["department"]).strip(),
             designation=str(body["designation"]).strip(),
             joining_date=body["joining_date"],
-            monthly_salary=body["monthly_salary"],
+            # Managers may create assigned employee records, but salary is
+            # reserved for the Owner and starts at zero until the Owner sets it.
+            monthly_salary=body["monthly_salary"] if request.company_role == "Owner" else "0.00",
             status=body.get("status", "Active"),
         )
         return JsonResponse({"message": "Employee created successfully", "id": employee.id}, status=201)
@@ -100,10 +104,19 @@ def employee_update(request, employee_id):
         if not isinstance(body, dict):
             return JsonResponse({"error": "Invalid JSON data"}, status=400)
 
+        if request.company_role != "Owner" and "monthly_salary" in body:
+            return JsonResponse(
+                {"error": "Only the Owner can change employee salary."},
+                status=403,
+            )
+
         editable = (
             "employee_id", "full_name", "email", "phone", "department",
-            "designation", "joining_date", "monthly_salary", "status",
+            "designation", "joining_date", "status",
         )
+        if request.company_role == "Owner":
+            editable = editable + ("monthly_salary",)
+
         for field in editable:
             if field in body:
                 setattr(employee, field, body[field])
