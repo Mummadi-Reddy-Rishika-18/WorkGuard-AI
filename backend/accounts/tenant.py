@@ -71,8 +71,17 @@ class TenantManager(models.Manager):
         if model_name in {"Attendance", "Payroll", "ComplianceDocument", "LeaveRequest"}:
             if company_id is not None:
                 queryset = queryset.filter(employee__company_id=company_id)
+
+            # Managers may work with attendance and leave records for their
+            # assigned employees, but must never access payroll or compliance.
             if manager_id is not None:
+                if model_name in {"Payroll", "ComplianceDocument"}:
+                    return queryset.none()
                 queryset = queryset.filter(employee__manager_id=manager_id)
+
+            # Employees may access only their own payroll and compliance
+            # documents, as well as their own attendance and leave records.
             if employee_id is not None:
                 queryset = queryset.filter(employee_id=employee_id)
+
         return queryset
