@@ -239,7 +239,10 @@ def payroll_mark_paid(request, payroll_id):
     if request.method != 'POST':
         return error_response('Only POST allowed', 405)
 
-    payroll = get_object_or_404(Payroll, id=payroll_id)
+    payroll = get_object_or_404(
+        Payroll.objects.filter(employee__company=request.company),
+        id=payroll_id,
+    )
 
     if payroll.status == 'Paid':
         return error_response('Payroll is already marked as paid')
@@ -257,7 +260,10 @@ def payroll_delete(request, payroll_id):
     if request.method != 'DELETE':
         return error_response('Only DELETE allowed', 405)
 
-    payroll = get_object_or_404(Payroll, id=payroll_id)
+    payroll = get_object_or_404(
+        Payroll.objects.filter(employee__company=request.company),
+        id=payroll_id,
+    )
 
     payroll.delete()
 
