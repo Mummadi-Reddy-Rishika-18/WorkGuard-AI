@@ -1,6 +1,7 @@
 from datetime import timedelta
 from django.core.management.base import BaseCommand
 from django.utils import timezone
+from django.db.models import F
 from accounts.models import Company, BusinessNotification
 from accounts.tenant import set_current_company_id, reset_current_company_id
 from inventory.models import Product
@@ -19,7 +20,7 @@ class Command(BaseCommand):
                 BusinessNotification.objects.filter(
                     company=company, category__in=["low_stock", "document_expiry"]
                 ).update(is_active=False)
-                for product in Product.objects.filter(company=company, is_active=True, quantity__lte=models_f("reorder_level")):
+                for product in Product.objects.filter(company=company, is_active=True, quantity__lte=F("reorder_level")):
                     _, was_created = BusinessNotification.objects.update_or_create(
                         company=company, dedup_key=f"low-stock:{product.pk}",
                         defaults={"category":"low_stock","severity":"warning",
