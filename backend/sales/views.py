@@ -845,6 +845,8 @@ def refund_sale(request, sale_id):
                 return JsonResponse({"detail": "Invoice not found."}, status=404)
             if sale.payment_status == "Refunded":
                 return JsonResponse({"detail": "This invoice has already been refunded."}, status=409)
+            if sale.payment_status != "Paid":
+                return JsonResponse({"detail": "Only fully paid invoices can be refunded. Pending or partial payments must be reconciled first."}, status=409)
             items = list(sale.items.select_related("product"))
             for item in items:
                 product = Product.objects.select_for_update().get(pk=item.product_id, company=request.company)
