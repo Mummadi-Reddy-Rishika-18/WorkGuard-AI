@@ -140,6 +140,12 @@ def employee_delete(request, employee_id):
     if request.method != "DELETE":
         return JsonResponse({"error": "Only DELETE method is allowed"}, status=405)
 
+    if request.company_role != "Owner":
+        return JsonResponse(
+            {"error": "Only the Owner can delete employee records."},
+            status=403,
+        )
+
     employee = get_object_or_404(employee_queryset(request), pk=employee_id)
     employee.delete()
     return JsonResponse({"message": "Employee deleted successfully"})
