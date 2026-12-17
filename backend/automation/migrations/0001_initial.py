@@ -7,7 +7,7 @@ class Migration(migrations.Migration):
     initial = True
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
-        ("accounts", "0001_initial"),
+        ("accounts", "0002_company"),
     ]
     operations = [
         migrations.CreateModel(
@@ -56,9 +56,5 @@ class Migration(migrations.Migration):
                 ("workflow_run", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name="review_tasks", to="automation.workflowrun")),
             ],
             options={"ordering": ["-created_at"]},
-        ),
-        migrations.AddIndex(
-            model_name="workflowdefinition",
-            index=models.Index(fields=["company", "is_active", "next_run_at"], name="automation_w_company_6c1d65_idx"),
         ),
     ]
