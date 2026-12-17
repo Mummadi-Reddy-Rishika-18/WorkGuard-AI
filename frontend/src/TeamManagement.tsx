@@ -17,6 +17,7 @@ type Member = {
 }
 
 type TeamRole = 'Owner' | 'Manager' | 'Employee'
+type AuditEntry = { id:number; action:string; entity_type:string; entity_id:string; actor:string; created_at:string; details:Record<string, unknown> }
 
 type AssignmentData = {
   managers: { id: number; name: string; email: string }[]
@@ -39,6 +40,8 @@ export default function TeamManagement() {
   const [copyMessage, setCopyMessage] = useState('')
   const [assignmentData, setAssignmentData] = useState<AssignmentData>({ managers: [], employees: [] })
   const [assignmentError, setAssignmentError] = useState('')
+  const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([])
+  const [auditError, setAuditError] = useState('')
 
   const [form, setForm] = useState({
     name: '',
@@ -120,6 +123,20 @@ export default function TeamManagement() {
       void loadAssignments().catch(error => setAssignmentError(error instanceof Error ? error.message : 'Unable to load assignments.'))
     }
   }, [currentRole, loadAssignments])
+
+  const loadAuditLogs = useCallback(async () => {
+    const token = sessionStorage.getItem('workguard_token') || ''
+    const response = await fetch('/api/auth/audit-logs/', { headers: { Authorization: 'Token ' + token } })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.detail || 'Unable to load audit logs.')
+    setAuditLogs(data.logs || [])
+  }, [])
+
+  useEffect(() => {
+    if (currentRole === 'Owner') {
+      void loadAuditLogs().catch(error => setAuditError(error instanceof Error ? error.message : 'Unable to load audit logs.'))
+    }
+  }, [currentRole, loadAuditLogs])
 
   async function assignManager(employeeId: number, managerId: string) {
     const token = sessionStorage.getItem('workguard_token') || ''
@@ -429,6 +446,17 @@ export default function TeamManagement() {
               </table>
             </div>
           )}
+        </section>
+      )}
+
+      {isOwner && (
+        <section className="overflow-hidden rounded-xl border bg-white">
+          <div className="flex items-center justify-between border-b p-4">
+            <div><h3 className="font-semibold">Recent audit activity</h3><p className="mt-1 text-sm text-gray-500">Stock movements, invoices, price overrides, refunds and permission changes.</p></div>
+            <button type="button" onClick={() => void loadAuditLogs().catch(error => setAuditError(error instanceof Error ? error.message : 'Unable to load audit logs.'))} className="rounded border px-3 py-1.5 text-sm">Refresh</button>
+          </div>
+          {auditError && <p className="m-4 rounded bg-red-50 p-3 text-sm text-red-700">{auditError}</p>}
+          {auditLogs.length === 0 ? <p className="p-5 text-sm text-gray-500">No audit activity recorded yet.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-gray-50 text-gray-500"><tr><th className="p-3">Time</th><th className="p-3">User</th><th className="p-3">Action</th><th className="p-3">Record</th><th className="p-3">Details</th></tr></thead><tbody>{auditLogs.map(log => <tr key={log.id} className="border-t"><td className="whitespace-nowrap p-3">{new Date(log.created_at).toLocaleString('en-IN')}</td><td className="p-3">{log.actor}</td><td className="p-3 font-medium">{log.action.replaceAll('_',' ')}</td><td className="p-3">{log.entity_type} #{log.entity_id}</td><td className="max-w-sm p-3 text-xs text-gray-600">{JSON.stringify(log.details)}</td></tr>)}</tbody></table></div>}
         </section>
       )}
 
