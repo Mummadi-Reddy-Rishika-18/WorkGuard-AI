@@ -453,7 +453,7 @@ function App() {
   useEffect(() => {
     if (userRole === 'Employee' && page !== 'Employee Portal' && !(page === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) && !(page === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))) setPage('Employee Portal')
     if (userRole && userRole !== 'Employee' && page === 'Employee Portal') setPage('Dashboard')
-  }, [userRole, page])
+  }, [userRole, page, enabledModules, modulePermissions])
 
   async function runRiskDetection() {
     setRiskLoading(true)
