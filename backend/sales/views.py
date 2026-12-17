@@ -5,6 +5,7 @@ from io import BytesIO
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction, IntegrityError
+from django.db.models import Sum
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.html import escape
@@ -823,7 +824,7 @@ def sales_analytics(request):
     ]
 
     return JsonResponse({
-        "today_sales": str(records.filter(created_at__date=today).aggregate(total=__import__("django.db.models", fromlist=["Sum"]).Sum("total"))["total"] or Decimal("0.00")),
+        "today_sales": str(records.filter(created_at__date=today).aggregate(total=Sum("total"))["total"] or Decimal("0.00")),
         "month_sales": str(month_records.aggregate(total=__import__("django.db.models", fromlist=["Sum"]).Sum("total"))["total"] or Decimal("0.00")),
         "month_invoice_count": month_records.count(),
         "daily_sales": daily,
