@@ -40,6 +40,13 @@ def dashboard_stats(request):
         status='Expired'
     ).count()
 
+    if request.company_role == 'Manager':
+        return JsonResponse({
+            'employees': {'total': total_employees, 'active': active_employees},
+            'attendance': {'present_today': present_today, 'absent_today': absent_today},
+            'leaves': {'pending': 0},
+        })
+
     return JsonResponse({
         'employees': {
             'total': total_employees,
@@ -123,7 +130,6 @@ def monthly_hr_analytics(request):
             'total_amount': float(total_amount)
         })
 
-    return JsonResponse({
-        'attendance_trends': attendance_data,
-        'payroll_trends': payroll_data
-    })
+    if request.company_role == 'Manager':
+        return JsonResponse({'attendance_trends': attendance_data, 'payroll_trends': []})
+    return JsonResponse({'attendance_trends': attendance_data, 'payroll_trends': payroll_data})

@@ -54,6 +54,8 @@ export default function AuthGate({
 }) {
   const [token, setToken] = useState('')
   const [checking, setChecking] = useState(true)
+  const [mustChangePassword, setMustChangePassword] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
 
   const [mode, setMode] = useState<Mode>('login')
   const [email, setEmail] = useState('')
@@ -113,6 +115,7 @@ export default function AuthGate({
 
         if (active) {
           setToken(savedToken)
+          setMustChangePassword(Boolean((await response.clone().json().catch(() => ({}))).must_change_password))
           setError('')
         }
       } catch (err) {
@@ -296,6 +299,8 @@ export default function AuthGate({
         )
 
         setToken(data.token)
+        setMustChangePassword(Boolean(data.must_change_password))
+        setCurrentPassword(password)
         setError('')
         setMessage('')
         setPassword('')
@@ -346,6 +351,8 @@ export default function AuthGate({
     sessionStorage.removeItem('workguard_token')
 
     setToken('')
+    setMustChangePassword(false)
+    setCurrentPassword('')
     setPassword('')
     setConfirm('')
     setError('')
@@ -365,6 +372,47 @@ export default function AuthGate({
         }}
       >
         Checking your WorkGuard AI session...
+      </main>
+    )
+  }
+
+  if (token && mustChangePassword) {
+    async function changeTemporaryPassword(event: FormEvent<HTMLFormElement>) {
+      event.preventDefault()
+      setError('')
+      setMessage('')
+      if (password !== confirm) { setError('New passwords do not match.'); return }
+      setBusy(true)
+      try {
+        const response = await fetch(`${API}/change-password/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Token ${token}` },
+          body: JSON.stringify({ current_password: currentPassword, new_password: password, confirm_password: confirm }),
+        })
+        const data = await readResponse(response)
+        setMessage(data.message || 'Password changed successfully.')
+        setMustChangePassword(false)
+        setCurrentPassword('')
+        setPassword('')
+        setConfirm('')
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to change password.')
+      } finally { setBusy(false) }
+    }
+    return (
+      <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 20, background: '#f1f5f9', fontFamily: 'Inter, system-ui, sans-serif' }}>
+        <section style={{ width: '100%', maxWidth: 440, background: 'white', padding: 32, borderRadius: 18, boxShadow: '0 15px 45px #0f172a18' }}>
+          <h1 style={{ margin: '0 0 8px', fontSize: 26 }}>Set your new password</h1>
+          <p style={{ color: '#64748b' }}>Your Owner has created this account. Change the temporary password to continue.</p>
+          {error && <p role="alert" style={{ color: '#b91c1c', background: '#fef2f2', padding: 10, borderRadius: 8 }}>{error}</p>}
+          {message && <p style={{ color: '#047857' }}>{message}</p>}
+          <form onSubmit={changeTemporaryPassword} style={{ display: 'grid', gap: 12, marginTop: 18 }}>
+            <label>New password<input required minLength={8} type="password" value={password} onChange={e => setPassword(e.target.value)} style={field}/></label>
+            <label>Confirm new password<input required minLength={8} type="password" value={confirm} onChange={e => setConfirm(e.target.value)} style={field}/></label>
+            <button disabled={busy} style={{ padding: 12, border: 0, borderRadius: 9, background: '#2563eb', color: 'white', fontWeight: 600 }}>{busy ? 'Saving...' : 'Change password and continue'}</button>
+          </form>
+          <button onClick={logout} style={{ marginTop: 14, color: '#475569', textDecoration: 'underline' }}>Log out</button>
+        </section>
       </main>
     )
   }

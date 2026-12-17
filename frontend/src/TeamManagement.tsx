@@ -15,7 +15,7 @@ type Member = {
   created_at: string
 }
 
-type TeamRole = 'Admin' | 'HR Manager' | 'Employee'
+type TeamRole = 'Owner' | 'Manager' | 'Employee'
 
 type TeamResponse = {
   current_role: TeamRole
@@ -43,13 +43,15 @@ export default function TeamManagement() {
     async (method: string, body?: unknown) => {
       const token = sessionStorage.getItem('workguard_token') || ''
 
-      const response = await fetch('/api/auth/team/', {
+      const route = body && typeof body === 'object' && '__path' in body ? `/api/auth/team/${(body as any).__path}/status/` : '/api/auth/team/'
+      const payload = body && typeof body === 'object' && '__path' in body ? { active: (body as any).active } : body
+      const response = await fetch(route, {
         method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Token ${token}`,
         },
-        body: body ? JSON.stringify(body) : undefined,
+        body: payload ? JSON.stringify(payload) : undefined,
       })
 
       const data = await response.json().catch(() => ({}))
@@ -94,9 +96,9 @@ export default function TeamManagement() {
     void load()
   }, [load])
 
-  const isAdmin = currentRole === 'Admin'
-  const isHRManager = currentRole === 'HR Manager'
-  const canManageTeam = isAdmin || isHRManager
+  const isOwner = currentRole === 'Owner'
+  const isManager = currentRole === 'Manager'
+  const canManageTeam = isOwner
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -106,8 +108,8 @@ export default function TeamManagement() {
       return
     }
 
-    if (form.role === 'HR Manager' && !isAdmin) {
-      setError('Only Admin can create HR Manager accounts.')
+    if (!isOwner) {
+      setError('Only the Owner can create team accounts.')
       return
     }
 
@@ -278,18 +280,10 @@ export default function TeamManagement() {
                 Employee
               </option>
 
-              {isAdmin && (
-                <option value="HR Manager">
-                  HR Manager
-                </option>
-              )}
+              {isOwner && <option value="Manager">Manager</option>}
             </select>
 
-            {isHRManager && (
-              <p className="mt-1 text-xs text-gray-500">
-                HR Managers can create Employee accounts only.
-              </p>
-            )}
+            {isManager && <p className="mt-1 text-xs text-gray-500">Managers can view team accounts but cannot create or disable accounts.</p>}
           </div>
 
           {form.role === 'Employee' && (
@@ -369,6 +363,7 @@ export default function TeamManagement() {
                   <th className="p-3">Email</th>
                   <th className="p-3">Role</th>
                   <th className="p-3">Status</th>
+                  {isOwner && <th className="p-3">Account</th>}
                 </tr>
               </thead>
 
@@ -399,6 +394,7 @@ export default function TeamManagement() {
                         {member.active ? 'Active' : 'Inactive'}
                       </span>
                     </td>
+                    {isOwner && <td className="p-3"><button type="button" onClick={async () => { try { await request('POST', { active: !member.active, __path: member.id }); await load() } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update account.') } }} className="rounded border px-2 py-1 text-xs">{member.active ? 'Disable' : 'Enable'}</button></td>}
 
                   </tr>
                 ))}
