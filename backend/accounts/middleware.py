@@ -93,6 +93,8 @@ class RequireApiTokenMiddleware:
     def module_permission_for_request(path, method):
         if path == "/api/inventory/":
             return "inventory.view" if method == "GET" else ("inventory.manage_products" if method == "POST" else None)
+        if path.startswith("/api/inventory/") and path.rstrip("/").split("/")[-1].isdigit():
+            return "inventory.manage_products" if method == "PUT" else None
         if path == "/api/inventory/movement/":
             return "inventory.stock_update" if method == "POST" else None
         if path == "/api/inventory/suppliers/":

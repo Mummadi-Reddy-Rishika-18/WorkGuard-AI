@@ -218,7 +218,32 @@ def audit_logs(request):
     if company is None or role != CompanyMembership.ROLE_OWNER:
         return JsonResponse({"detail": "Only the Owner can view audit logs."}, status=403)
     from .models import AuditLog
-    rows = AuditLog.objects.filter(company=company).select_related("actor")[:200]
+    rows = AuditLog.objects.filter(company=company).select_related("actor")
+    action = request.GET.get("action", "").strip()
+    entity_type = request.GET.get("entity_type", "").strip()
+    date_from = request.GET.get("from", "").strip()
+    date_to = request.GET.get("to", "").strip()
+    if action:
+        rows = rows.filter(action__icontains=action[:80])
+    if entity_type:
+        rows = rows.filter(entity_type__iexact=entity_type[:80])
+    if date_from:
+        from django.utils.dateparse import parse_date
+        parsed_from = parse_date(date_from)
+        if parsed_from is None:
+            return JsonResponse({"detail": "Use YYYY-MM-DD for the from date."}, status=400)
+        rows = rows.filter(created_at__date__gte=parsed_from)
+    if date_to:
+        from django.utils.dateparse import parse_date
+        parsed_to = parse_date(date_to)
+        if parsed_to is None:
+            return JsonResponse({"detail": "Use YYYY-MM-DD for the to date."}, status=400)
+        rows = rows.filter(created_at__date__lte=parsed_to)
+    try:
+        limit = min(max(int(request.GET.get("limit", 200)), 1), 500)
+    except (TypeError, ValueError):
+        return JsonResponse({"detail": "Limit must be a number between 1 and 500."}, status=400)
+    rows = rows[:limit]
     return JsonResponse({"logs": [{
         "id": row.pk,
         "action": row.action,

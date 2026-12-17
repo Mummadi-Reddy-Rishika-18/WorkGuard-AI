@@ -18,6 +18,16 @@ def error_response(message, status=400):
     return JsonResponse({'error': message}, status=status)
 
 
+def owner_only(request):
+    return getattr(request, 'company_role', None) == 'Owner'
+
+
+def owner_required_response(request):
+    if not owner_only(request):
+        return error_response('Only the business Owner can manage company payroll.', 403)
+    return None
+
+
 def parse_salary(value, field_name):
     try:
         amount = Decimal(str(value))
@@ -42,6 +52,9 @@ def validate_month_year(month, year):
 
 
 def payroll_list(request):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'GET':
         return error_response('Only GET allowed', 405)
 
@@ -101,6 +114,9 @@ def my_payroll_list(request):
 
 @csrf_exempt
 def payroll_create(request):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'POST':
         return error_response('Only POST allowed', 405)
 
@@ -171,6 +187,9 @@ def payroll_create(request):
 
 @csrf_exempt
 def payroll_update(request, payroll_id):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'PUT':
         return error_response('Only PUT allowed', 405)
 
@@ -236,6 +255,9 @@ def payroll_update(request, payroll_id):
 
 @csrf_exempt
 def payroll_mark_paid(request, payroll_id):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'POST':
         return error_response('Only POST allowed', 405)
 
@@ -257,6 +279,9 @@ def payroll_mark_paid(request, payroll_id):
 
 @csrf_exempt
 def payroll_delete(request, payroll_id):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'DELETE':
         return error_response('Only DELETE allowed', 405)
 

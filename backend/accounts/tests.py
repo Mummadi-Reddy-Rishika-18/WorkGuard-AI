@@ -291,3 +291,28 @@ class RoleAccessTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 403)
+
+
+class PayrollAndInventoryHardeningTests(RoleAccessTests):
+    def test_manager_cannot_read_or_mutate_payroll_endpoints(self):
+        self.authenticate(self.manager)
+        self.assertEqual(self.client.get("/api/payroll/").status_code, 403)
+        self.assertEqual(self.client.post("/api/payroll/create/", data={}, content_type="application/json").status_code, 403)
+
+    def test_employee_cannot_read_company_payroll_list(self):
+        self.authenticate(self.employee_user)
+        self.assertEqual(self.client.get("/api/payroll/").status_code, 403)
+
+    def test_manager_without_inventory_grant_is_denied(self):
+        self.authenticate(self.manager)
+        self.assertEqual(self.client.get("/api/inventory/").status_code, 403)
+
+    def test_employee_without_sales_grant_is_denied(self):
+        self.authenticate(self.employee_user)
+        self.assertEqual(self.client.get("/api/sales/").status_code, 403)
+
+    def test_owner_can_filter_audit_log(self):
+        self.authenticate(self.owner)
+        response = self.client.get("/api/auth/audit-logs/?limit=10&action=STOCK")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("logs", response.json())

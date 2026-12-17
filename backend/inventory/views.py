@@ -165,3 +165,76 @@ def suppliers(request):
         return JsonResponse({"detail": "A supplier with this name already exists."}, status=409)
     except (json.JSONDecodeError, TypeError):
         return JsonResponse({"detail": "Invalid supplier details."}, status=400)
+
+
+@csrf_exempt
+def update_product(request, product_id):
+    """Update a product without allowing delegated users to change prices."""
+    if request.method != "PUT":
+        return JsonResponse({"detail": "Method not allowed."}, status=405)
+    try:
+        data = json.loads(request.body or "{}")
+        with transaction.atomic():
+            product = Product.objects.select_for_update().select_related("supplier").get(
+                pk=product_id, company=request.company
+            )
+            price_fields = {"cost_price", "selling_price"}
+            if request.company_role != "Owner" and price_fields.intersection(data):
+                return JsonResponse({"detail": "Only the Owner can change product prices."}, status=403)
+            old_prices = {
+                "cost_price": str(product.cost_price),
+                "selling_price": str(product.selling_price),
+            }
+            if "supplier_id" in data:
+                supplier_id = data.get("supplier_id")
+                product.supplier = (
+                    Supplier.objects.get(pk=supplier_id, company=request.company)
+                    if supplier_id else None
+                )
+            for field in ("name", "sku", "category", "description", "unit"):
+                if field in data:
+                    value = str(data[field]).strip()
+                    if field in ("name", "sku") and not value:
+                        raise ValueError
+                    setattr(product, field, value)
+            for field in ("quantity", "reorder_level"):
+                if field in data:
+                    value = Decimal(str(data[field]))
+                    if not value.is_finite() or value < 0:
+                        raise ValueError
+                    setattr(product, field, value)
+            if request.company_role == "Owner":
+                for field in price_fields:
+                    if field in data:
+                        value = Decimal(str(data[field]))
+                        if not value.is_finite() or value < 0:
+                            raise ValueError
+                        setattr(product, field, value)
+            if "expiry_date" in data:
+                product.expiry_date = data.get("expiry_date") or None
+            if "is_active" in data:
+                if request.company_role != "Owner":
+                    return JsonResponse({"detail": "Only the Owner can archive or reactivate products."}, status=403)
+                product.is_active = bool(data["is_active"])
+            product.save()
+        audit_event(request, "INVENTORY_PRODUCT_UPDATED", "Product", product.pk, {
+            "sku": product.sku,
+            "changed_fields": sorted(data.keys()),
+        })
+        new_prices = {
+            "cost_price": str(product.cost_price),
+            "selling_price": str(product.selling_price),
+        }
+        if old_prices != new_prices:
+            audit_event(request, "INVENTORY_PRICE_SET", "Product", product.pk, {
+                "before": old_prices, "after": new_prices,
+            })
+        return JsonResponse(product_data(product, include_cost=request.company_role == "Owner"))
+    except Product.DoesNotExist:
+        return JsonResponse({"detail": "Product not found."}, status=404)
+    except Supplier.DoesNotExist:
+        return JsonResponse({"detail": "Supplier not found in this business."}, status=400)
+    except IntegrityError:
+        return JsonResponse({"detail": "A product with this SKU already exists."}, status=409)
+    except (KeyError, ValueError, InvalidOperation, TypeError):
+        return JsonResponse({"detail": "Invalid product details."}, status=400)
