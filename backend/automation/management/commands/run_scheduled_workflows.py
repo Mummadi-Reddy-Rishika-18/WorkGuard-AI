@@ -15,7 +15,7 @@ class Command(BaseCommand):
             next_run_at__lte=timezone.now(),
         ).select_related("company")
         count = 0
-        for workflow in due.iterator():
+        for workflow in list(due):
             run = execute_workflow(workflow)
             count += 1
             self.stdout.write(f"Workflow {workflow.pk}: {run.status}")
