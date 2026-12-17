@@ -9,7 +9,7 @@ Django does not start a hidden scheduler in the web process. Run this command ev
 ```powershell
 cd C:\Users\krche\WorkGuard-AI\backend
 .\venv\Scripts\python.exe manage.py run_scheduled_workflows
-.\\venv\\Scripts\\python.exe manage.py dispatch_workguard_notifications
+ .\\venv\\Scripts\\python.exe manage.py dispatch_workguard_notifications
 ```
 
 On Windows, set Program to `C:\Users\krche\WorkGuard-AI\backend\venv\Scripts\python.exe`, Arguments to `manage.py run_scheduled_workflows`, and Start in to `C:\Users\krche\WorkGuard-AI\backend`.
