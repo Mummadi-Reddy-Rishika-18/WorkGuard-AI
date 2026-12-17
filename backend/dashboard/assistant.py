@@ -731,18 +731,21 @@ def answer_indian_compliance_topics(question):
 # EMPLOYEE PROFILE, PAYROLL AND ATTENDANCE
 # ==========================================================
 
-def answer_employee_profile(employee):
-    return (
-        f"EMPLOYEE PROFILE — {employee.full_name}\n\n"
-        f"Employee ID: {employee.employee_id}\n"
-        f"Department: {employee.department or 'Not specified'}\n"
-        f"Designation: {employee.designation or 'Not specified'}\n"
-        f"Email: {employee.email or 'Not specified'}\n"
-        f"Phone: {employee.phone or 'Not specified'}\n"
-        f"Joining Date: {format_date(employee.joining_date)}\n"
-        f"Employment Status: {employee.status}\n"
-        f"Monthly Salary: {format_money(employee.monthly_salary)}"
-    )
+def answer_employee_profile(employee, include_salary=True):
+    lines = [
+        f"EMPLOYEE PROFILE — {employee.full_name}",
+        "",
+        f"Employee ID: {employee.employee_id}",
+        f"Department: {employee.department or 'Not specified'}",
+        f"Designation: {employee.designation or 'Not specified'}",
+        f"Email: {employee.email or 'Not specified'}",
+        f"Phone: {employee.phone or 'Not specified'}",
+        f"Joining Date: {format_date(employee.joining_date)}",
+        f"Employment Status: {employee.status}",
+    ]
+    if include_salary:
+        lines.append(f"Monthly Salary: {format_money(employee.monthly_salary)}")
+    return "\n".join(lines)
 
 
 def answer_employee_payroll(employee, question):
@@ -828,7 +831,7 @@ def answer_employee_attendance(employee, question):
     return heading + "\n\n" + "\n".join(lines)
 
 
-def answer_employee_question(employee, question):
+def answer_employee_question(employee, question, include_salary=True):
     normalized = normalize_text(question)
 
     if is_compliance_question(normalized):
@@ -846,7 +849,7 @@ def answer_employee_question(employee, question):
     ]):
         return answer_employee_payroll(employee, normalized)
 
-    return answer_employee_profile(employee)
+    return answer_employee_profile(employee, include_salary=include_salary)
 
 
 # ==========================================================
@@ -1757,12 +1760,40 @@ def is_hr_priority_question(question):
 # MAIN QUESTION HANDLER
 # ==========================================================
 
-def answer_question(question):
+def answer_question(question, role=None):
     original_question = str(question or "").strip()
     normalized = normalize_text(original_question)
 
     if not normalized:
         return "Please enter a question."
+
+    # Managers can use the assistant for workforce operations, but not for
+    # salary, payroll, compensation, or compliance information.
+    if role == "Manager":
+        restricted_terms = [
+            "salary", "payroll", "compensation", "remuneration",
+            "wage", "wages", "earning", "earnings", "income",
+            "payment", "payments", "paid", "payslip", "pay slip",
+            "deduction", "deductions", "ctc", "highest paid",
+            "salary expense", "payroll anomaly", "payroll anomalies",
+            "compliance", "document expiry", "expired document",
+            "expiring document", "renewal reminder",
+        ]
+        if contains_any(normalized, restricted_terms) or has_word(normalized, "pay"):
+            return (
+                "Your Manager role does not have access to salary, payroll, "
+                "or compliance information. Please contact the business Owner."
+            )
+        # These company-wide summaries include payroll and compliance metrics.
+        if (
+            is_hr_insights_question(normalized)
+            or is_company_summary_question(normalized)
+            or is_comparison_question(normalized)
+        ):
+            return (
+                "This company-wide summary may include restricted financial "
+                "or compliance information. Please contact the business Owner."
+            )
 
     # HR action priorities
     if is_hr_priority_question(normalized):
@@ -1842,7 +1873,11 @@ def answer_question(question):
     employee = get_employee_from_question(normalized)
 
     if employee:
-        return answer_employee_question(employee, normalized)
+        return answer_employee_question(
+            employee,
+            normalized,
+            include_salary=(role != "Manager"),
+        )
 
     # Compliance risk and reminders
     if contains_any(normalized, [
@@ -2024,7 +2059,7 @@ def assistant_ask(request):
                 ),
             }, status=400)
 
-        answer = answer_question(question)
+        answer = answer_question(question, role=getattr(request, "company_role", None))
 
         return JsonResponse({
             "success": True,
