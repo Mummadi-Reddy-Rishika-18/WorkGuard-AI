@@ -127,5 +127,7 @@ def execute_workflow(workflow, actor=None):
         run.finished_at = timezone.now()
         run.save(update_fields=["status", "error", "finished_at"])
         workflow.last_run_at = run.finished_at
-        workflow.save(update_fields=["last_run_at", "updated_at"])
+        if workflow.interval_minutes:
+            workflow.next_run_at = run.finished_at + timedelta(minutes=workflow.interval_minutes)
+        workflow.save(update_fields=["last_run_at", "next_run_at", "updated_at"])
         return run
