@@ -218,6 +218,18 @@ def get_report_data(report_type, request):
 
 
 # =========================================================
+# EXCEL EXPORT SAFETY
+# =========================================================
+
+def safe_excel_value(value):
+    """Keep user-controlled text from being interpreted as an Excel formula."""
+    text = str(value) if value is not None else "-"
+    if text.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
+# =========================================================
 # 2. GENERATE INDIVIDUAL EXCEL REPORT
 # =========================================================
 
@@ -300,7 +312,7 @@ def generate_excel(title, headers, rows):
             cell = worksheet.cell(
                 row=row_index,
                 column=column_index,
-                value=str(value) if value is not None else "-",
+                value=safe_excel_value(value),
             )
 
             cell.alignment = Alignment(
@@ -933,7 +945,7 @@ def generate_workforce_excel(request):
                 cell = worksheet.cell(
                     row=row_index,
                     column=column_index,
-                    value=str(value) if value is not None else "-",
+                    value=safe_excel_value(value),
                 )
 
                 cell.alignment = Alignment(
@@ -1109,7 +1121,7 @@ def generate_workforce_excel(request):
             cell = risk_sheet.cell(
                 row=row_index,
                 column=column_index,
-                value=str(value) if value is not None else "-",
+                value=safe_excel_value(value),
             )
 
             cell.alignment = Alignment(
