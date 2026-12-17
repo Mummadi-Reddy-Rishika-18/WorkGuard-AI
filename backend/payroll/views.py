@@ -45,7 +45,9 @@ def payroll_list(request):
     if request.method != 'GET':
         return error_response('Only GET allowed', 405)
 
-    records = Payroll.objects.select_related('employee').all()
+    records = Payroll.objects.select_related('employee').filter(
+        employee__company=request.company
+    )
 
     data = []
 
@@ -110,6 +112,7 @@ def payroll_create(request):
             return error_response('Employee ID is required')
 
         employee = Employee.objects.filter(
+            company=request.company,
             employee_id=employee_id
         ).first()
 
@@ -171,7 +174,10 @@ def payroll_update(request, payroll_id):
     if request.method != 'PUT':
         return error_response('Only PUT allowed', 405)
 
-    payroll = get_object_or_404(Payroll, id=payroll_id)
+    payroll = get_object_or_404(
+        Payroll.objects.filter(employee__company=request.company),
+        id=payroll_id,
+    )
 
     if payroll.status == 'Paid':
         return error_response(
@@ -183,6 +189,7 @@ def payroll_update(request, payroll_id):
 
         if 'employee_id' in body:
             employee = Employee.objects.filter(
+                company=request.company,
                 employee_id=body['employee_id']
             ).first()
 
@@ -261,7 +268,9 @@ def payroll_delete(request, payroll_id):
 
 def payroll_salary_slip(request, payroll_id):
     payroll = get_object_or_404(
-        Payroll.objects.select_related('employee'),
+        Payroll.objects.select_related('employee').filter(
+            employee__company=request.company
+        ),
         id=payroll_id,
         **({'employee': request.employee} if request.company_role == 'Employee' else {})
     )
