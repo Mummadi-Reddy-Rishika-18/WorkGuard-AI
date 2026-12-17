@@ -3,6 +3,7 @@ from django.db import models
 
 _current_company_id = ContextVar("workguard_current_company_id", default=None)
 _current_employee_id = ContextVar("workguard_current_employee_id", default=None)
+_current_manager_id = ContextVar("workguard_current_manager_id", default=None)
 
 
 def set_current_company_id(company_id):
@@ -29,8 +30,20 @@ def get_current_employee_id():
     return _current_employee_id.get()
 
 
+def set_current_manager_id(manager_id):
+    return _current_manager_id.set(manager_id)
+
+
+def reset_current_manager_id(token):
+    _current_manager_id.reset(token)
+
+
+def get_current_manager_id():
+    return _current_manager_id.get()
+
+
 class TenantManager(models.Manager):
-    """Company and, for employee accounts, self-record scoped ORM manager."""
+    """Company-scoped ORM manager with employee and manager data isolation."""
 
     def create(self, **kwargs):
         company_id = get_current_company_id()
@@ -43,11 +56,14 @@ class TenantManager(models.Manager):
         queryset = super().get_queryset()
         company_id = get_current_company_id()
         employee_id = get_current_employee_id()
+        manager_id = get_current_manager_id()
         model_name = self.model.__name__
 
         if model_name == "Employee":
             if company_id is not None:
                 queryset = queryset.filter(company_id=company_id)
+            if manager_id is not None:
+                queryset = queryset.filter(manager_id=manager_id)
             if employee_id is not None:
                 queryset = queryset.filter(pk=employee_id)
             return queryset
@@ -55,6 +71,8 @@ class TenantManager(models.Manager):
         if model_name in {"Attendance", "Payroll", "ComplianceDocument", "LeaveRequest"}:
             if company_id is not None:
                 queryset = queryset.filter(employee__company_id=company_id)
+            if manager_id is not None:
+                queryset = queryset.filter(employee__manager_id=manager_id)
             if employee_id is not None:
                 queryset = queryset.filter(employee_id=employee_id)
         return queryset
