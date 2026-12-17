@@ -2597,13 +2597,15 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                                 >
                                   <Pencil size={17} />
                                 </button>
-                                <button
-                                  onClick={() => handleDeleteEmployee(employee)}
-                                  title="Delete employee"
-                                  className="rounded-lg p-2 text-red-600 hover:bg-red-50"
-                                >
-                                  <Trash2 size={17} />
-                                </button>
+                                {userRole === 'Owner' && (
+                                  <button
+                                    onClick={() => handleDeleteEmployee(employee)}
+                                    title="Delete employee"
+                                    className="rounded-lg p-2 text-red-600 hover:bg-red-50"
+                                  >
+                                    <Trash2 size={17} />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
