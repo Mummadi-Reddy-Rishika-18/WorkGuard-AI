@@ -316,3 +316,31 @@ class PayrollAndInventoryHardeningTests(RoleAccessTests):
         response = self.client.get("/api/auth/audit-logs/?limit=10&action=STOCK")
         self.assertEqual(response.status_code, 200)
         self.assertIn("logs", response.json())
+
+
+from django.core.management import call_command
+from accounts.models import BusinessNotification
+from inventory.models import Product
+
+
+class BusinessNotificationTests(RoleAccessTests):
+    def test_low_stock_notification_command_is_idempotent(self):
+        Product.objects.create(company=self.company, name="Low Stock Test", sku="LOW-001", quantity="2", reorder_level="5")
+        call_command("generate_notifications")
+        call_command("generate_notifications")
+        self.assertEqual(BusinessNotification.objects.filter(company=self.company, category="low_stock").count(), 1)
+
+    def test_manager_can_read_company_notifications(self):
+        BusinessNotification.objects.create(company=self.company, dedup_key="test-alert", category="low_stock", title="Low stock", message="Test")
+        self.authenticate(self.manager)
+        response = self.client.get("/api/auth/notifications/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["notifications"]), 1)
+
+    def test_employee_can_mark_company_notifications_read(self):
+        notification = BusinessNotification.objects.create(company=self.company, dedup_key="employee-alert", category="document_expiry", title="Expiry", message="Test")
+        self.authenticate(self.employee_user)
+        response = self.client.post("/api/auth/notifications/", data={"ids":[notification.pk]}, content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        notification.refresh_from_db()
+        self.assertTrue(notification.is_read)
