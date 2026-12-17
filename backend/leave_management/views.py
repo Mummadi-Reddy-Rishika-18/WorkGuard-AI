@@ -74,6 +74,10 @@ def leave_list(request):
     records = LeaveRequest.objects.select_related(
         'employee'
     ).all()
+    if request.company_role == 'Manager':
+        records = records.filter(employee__manager=request.user)
+    elif request.company_role == 'Employee':
+        records = records.filter(employee=request.employee)
 
     data = [serialize_leave(record) for record in records]
 
@@ -124,7 +128,8 @@ def leave_create(request):
             )
 
         employee = Employee.objects.filter(
-            pk=employee_id
+            pk=employee_id,
+            **({'manager': request.user} if request.company_role == 'Manager' else {})
         ).first()
 
         if employee is None:
@@ -297,7 +302,8 @@ def leave_update_status(request, pk):
 
     record = get_object_or_404(
         LeaveRequest.objects.select_related('employee'),
-        pk=pk
+        pk=pk,
+        **({'employee__manager': request.user} if request.company_role == 'Manager' else {})
     )
 
     try:
