@@ -24,6 +24,7 @@ def current_user(request):
         "user": {"id": request.user.pk, "name": request.user.get_full_name() or request.user.email or request.user.username, "email": request.user.email},
         "company": {"id": request.company.pk, "name": request.company.name},
         "role": request.company_role,
+        "module_permissions": (request.company_membership.module_permissions or []) if request.company_membership else [],
         "must_change_password": bool(profile and profile.must_change_password),
         "employee": ({"id": employee.pk, "employee_id": employee.employee_id, "full_name": employee.full_name, "email": employee.email, "phone": employee.phone, "department": employee.department, "designation": employee.designation, "joining_date": employee.joining_date.isoformat() if employee.joining_date else "", "monthly_salary": str(employee.monthly_salary), "status": employee.status} if employee else None),
     })
