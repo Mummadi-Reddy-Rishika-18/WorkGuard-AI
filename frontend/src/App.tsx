@@ -1513,12 +1513,6 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     { name: 'Employee Portal', icon: LayoutDashboard },
   ]
 
-  const visibleNavigation = navigation.filter(item => {
-    if (userRole === 'Employee') return item.name === 'Employee Portal'
-    if (userRole === 'Manager') return ['Dashboard', 'Employees', 'Attendance', 'Leave', 'Reports', 'Inventory', 'Sales & Billing'].includes(item.name)
-    if (userRole === 'Owner') return item.name !== 'Employee Portal'
-    return false
-  }).filter(item => item.name !== 'Team Management' || canAccessTeamManagement)
   const cardStyle = 'bg-white rounded-xl border border-gray-200 p-5 shadow-sm'
 
   const inputStyle =
