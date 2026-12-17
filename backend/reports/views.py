@@ -34,7 +34,7 @@ from reportlab.platypus import (
 # 1. FETCH INDIVIDUAL REPORT DATA
 # =========================================================
 
-def get_report_data(report_type):
+def get_report_data(report_type, request):
     """
     Fetch report information from the database.
     Returns title, column headings and rows.
@@ -845,7 +845,7 @@ def generate_workforce_excel(request):
 
     for report_type, sheet_name in report_types:
 
-        title, headers, rows = get_report_data(report_type)
+        title, headers, rows = get_report_data(report_type, request)
 
         if title is None:
             continue
