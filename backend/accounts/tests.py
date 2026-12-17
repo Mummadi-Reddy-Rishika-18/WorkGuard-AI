@@ -1,8 +1,9 @@
 
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 
 from accounts.models import Company
 from accounts.tenant import (
@@ -297,6 +298,57 @@ class RoleAccessTests(TestCase):
         response = self.client.delete(f"/api/employees/delete/{self.assigned_employee.pk}/")
         self.assertEqual(response.status_code, 403)
         self.assertTrue(Employee._base_manager.filter(pk=self.assigned_employee.pk).exists())
+
+    def test_manager_dashboard_exposes_only_assigned_payroll_and_compliance_counts(self):
+        today = timezone.localdate()
+        Payroll.objects.create(
+            employee=self.assigned_employee,
+            month=today.month,
+            year=today.year,
+            basic_salary="25000.00",
+        )
+        Payroll.objects.create(
+            employee=self.unassigned_employee,
+            month=today.month,
+            year=today.year,
+            basic_salary="30000.00",
+        )
+        ComplianceDocument.objects.create(
+            employee=self.assigned_employee,
+            document_type="Employment Agreement",
+            document_name="Assigned agreement",
+            issue_date=today - timedelta(days=10),
+            expiry_date=today + timedelta(days=10),
+        )
+        ComplianceDocument.objects.create(
+            employee=self.unassigned_employee,
+            document_type="Employment Agreement",
+            document_name="Other agreement",
+            issue_date=today - timedelta(days=10),
+            expiry_date=today + timedelta(days=90),
+        )
+        self.authenticate(self.manager)
+        response = self.client.get("/api/dashboard/stats/")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["payroll"]["total_records"], 1)
+        self.assertEqual(data["payroll"]["pending"], 1)
+        self.assertEqual(data["payroll"]["current_month_records"], 1)
+        self.assertEqual(data["compliance"]["expiring_soon"], 1)
+        self.assertEqual(data["compliance"]["valid"], 0)
+        self.assertNotIn("25000", response.content.decode())
+        self.assertNotIn("30000", response.content.decode())
+
+    def test_manager_ai_assistant_blocks_payroll_and_compliance_questions(self):
+        self.authenticate(self.manager)
+        for question in ("What is Rahul's salary?", "Show compliance documents"):
+            response = self.client.post(
+                "/api/dashboard/assistant/ask/",
+                data={"question": question},
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("does not have access", response.json()["answer"])
 
 
     def test_owner_manager_and_employee_can_log_in_with_correct_roles(self):
