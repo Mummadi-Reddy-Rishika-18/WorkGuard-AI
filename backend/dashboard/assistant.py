@@ -1771,9 +1771,9 @@ def answer_question(question, role=None):
     # salary, payroll, compensation, or compliance information.
     if role == "Manager":
         restricted_terms = [
-            "salary", "payroll", "compensation", "remuneration",
+            "salary", "payroll", "compensation", "remuneration", "earn", "bonus", "commission", "stipend", "gross pay", "net pay", "take home", "cost to company", "payroll cost", "staff cost", "wage rate", "salary range",
             "wage", "wages", "earning", "earnings", "income",
-            "payment", "payments", "paid", "payslip", "pay slip",
+            "payment", "payments", "paid", "payslip", "pay slip", "pay package", "compensation package",
             "deduction", "deductions", "ctc", "highest paid",
             "salary expense", "payroll anomaly", "payroll anomalies",
             "compliance", "document expiry", "expired document",
