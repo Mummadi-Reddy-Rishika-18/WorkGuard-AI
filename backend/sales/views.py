@@ -45,6 +45,7 @@ def sale_data(s):
         "created_at": s.created_at.isoformat(),
         "items": [
             {
+                "id": i.id,
                 "product_id": i.product_id,
                 "product_name": i.product_name,
                 "quantity": str(i.quantity),
