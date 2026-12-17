@@ -1,4 +1,7 @@
 import json
+from decimal import Decimal, InvalidOperation
+
+from django.core.exceptions import ValidationError
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -6,6 +9,22 @@ from django.shortcuts import get_object_or_404
 
 from accounts.models import CompanyMembership
 from .models import Employee
+
+
+def parse_monthly_salary(value):
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError("Monthly salary must be a valid non-negative amount.")
+
+    if (
+        not amount.is_finite()
+        or amount < 0
+        or max(0, -amount.as_tuple().exponent) > 2
+        or amount.adjusted() >= 8
+    ):
+        raise ValueError("Monthly salary must be non-negative, have at most two decimal places, and fit the supported salary range.")
+    return amount
 
 
 def employee_queryset(request):
@@ -71,7 +90,7 @@ def employee_create(request):
             return JsonResponse({"error": f"{missing[0]} is required"}, status=400)
 
         manager = resolve_manager(request, body.get("manager_id"))
-        employee = Employee.objects.create(
+        employee = Employee(
             company=request.company,
             manager=manager,
             employee_id=str(body["employee_id"]).strip(),
@@ -83,11 +102,15 @@ def employee_create(request):
             joining_date=body["joining_date"],
             # Managers may create assigned employee records, but salary is
             # reserved for the Owner and starts at zero until the Owner sets it.
-            monthly_salary=body["monthly_salary"] if request.company_role == "Owner" else "0.00",
+            monthly_salary=parse_monthly_salary(body["monthly_salary"]) if request.company_role == "Owner" else Decimal("0.00"),
             status=body.get("status", "Active"),
         )
+        employee.full_clean()
+        employee.save()
         return JsonResponse({"message": "Employee created successfully", "id": employee.id}, status=201)
-    except (ValueError, TypeError, KeyError) as error:
+    except ValidationError as error:
+        return JsonResponse({"error": "; ".join(error.messages)}, status=400)
+    except (ValueError, TypeError, KeyError, InvalidOperation) as error:
         return JsonResponse({"error": str(error)}, status=400)
     except Exception as error:
         return JsonResponse({"error": str(error)}, status=400)
@@ -119,7 +142,10 @@ def employee_update(request, employee_id):
 
         for field in editable:
             if field in body:
-                setattr(employee, field, body[field])
+                if field == "monthly_salary":
+                    employee.monthly_salary = parse_monthly_salary(body[field])
+                else:
+                    setattr(employee, field, body[field])
 
         if request.company_role == "Owner" and "manager_id" in body:
             employee.manager = resolve_manager(request, body.get("manager_id"))
@@ -129,7 +155,9 @@ def employee_update(request, employee_id):
         employee.full_clean()
         employee.save()
         return JsonResponse({"message": "Employee updated successfully", "id": employee.id})
-    except (ValueError, TypeError) as error:
+    except ValidationError as error:
+        return JsonResponse({"error": "; ".join(error.messages)}, status=400)
+    except (ValueError, TypeError, InvalidOperation) as error:
         return JsonResponse({"error": str(error)}, status=400)
     except Exception as error:
         return JsonResponse({"error": str(error)}, status=400)
