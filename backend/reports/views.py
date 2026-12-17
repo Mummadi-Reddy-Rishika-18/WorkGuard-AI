@@ -1238,7 +1238,7 @@ def report_download(request, report_type, file_format):
         return response
 
     # Existing individual reports
-    title, headers, rows = get_report_data(report_type)
+    title, headers, rows = get_report_data(report_type, request)
 
     if title is None:
 
