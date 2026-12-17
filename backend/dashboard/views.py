@@ -6,6 +6,7 @@ from employees.models import Employee
 from attendance.models import Attendance
 from payroll.models import Payroll
 from compliance.models import ComplianceDocument
+from leave_management.models import LeaveRequest
 
 
 def dashboard_stats(request):
@@ -41,6 +42,7 @@ def dashboard_stats(request):
     ).count()
 
     if request.company_role == 'Manager':
+        pending_leaves = LeaveRequest.objects.filter(status='Pending').count()
         return JsonResponse({
             'employees': {'total': total_employees, 'active': active_employees},
             'attendance': {'present_today': present_today, 'absent_today': absent_today},

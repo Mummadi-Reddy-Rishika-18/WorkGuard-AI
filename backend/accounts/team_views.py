@@ -27,8 +27,8 @@ def team_members(request):
     if company is None:
         return JsonResponse({"detail": "An active company workspace is required."}, status=403)
     if request.method == "GET":
-        if role not in (CompanyMembership.ROLE_OWNER, CompanyMembership.ROLE_MANAGER):
-            return JsonResponse({"detail": "Only Owners can view team accounts."}, status=403)
+        if role != CompanyMembership.ROLE_OWNER:
+            return JsonResponse({"detail": "Only the Owner can view team accounts."}, status=403)
         rows = CompanyMembership.objects.filter(company=company).select_related("user").order_by("created_at")
         return JsonResponse({"current_role": role, "members": [{
             "id": row.pk, "name": row.user.get_full_name() or row.user.email or row.user.username,
