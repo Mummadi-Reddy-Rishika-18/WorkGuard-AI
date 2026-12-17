@@ -839,34 +839,10 @@ def refund_sale(request, sale_id):
         return JsonResponse({"detail": "Method not allowed."}, status=405)
     if not has_module_permission(request, "sales.refund"):
         return JsonResponse({"detail": "You are not authorized to request refunds."}, status=403)
-    return JsonResponse({"detail": "Direct refunds are disabled. Submit a refund request for Owner approval."}, status=410)
-    try:
-        with transaction.atomic():
-            sale = Sale.objects.select_for_update().filter(company=request.company, pk=sale_id).first()
-            if sale is None:
-                return JsonResponse({"detail": "Invoice not found."}, status=404)
-            if sale.payment_status == "Refunded":
-                return JsonResponse({"detail": "This invoice has already been refunded."}, status=409)
-            if sale.payment_status != "Paid":
-                return JsonResponse({"detail": "Only fully paid invoices can be refunded. Pending or partial payments must be reconciled first."}, status=409)
-            items = list(sale.items.select_related("product"))
-            for item in items:
-                product = Product.objects.select_for_update().get(pk=item.product_id, company=request.company)
-                product.quantity += item.quantity
-                product.save(update_fields=["quantity", "updated_at"])
-                StockMovement.objects.create(company=request.company, product=product, movement_type=StockMovement.IN, quantity=item.quantity, reference=sale.invoice_number, notes="Stock restored for invoice refund")
-                audit_event(request, "STOCK_MOVEMENT_RECORDED", "Product", product.pk, {"movement_type": "IN", "quantity": str(item.quantity), "reference": sale.invoice_number, "reason": "refund"})
-            sale.payment_status = "Refunded"
-            sale.save(update_fields=["payment_status"])
-            audit_event(request, "SALES_INVOICE_REFUNDED", "Sale", sale.pk, {
-                "invoice_number": sale.invoice_number,
-                "refund_total": str(sale.total),
-                "stock_restored": [{"product_id": item.product_id, "quantity": str(item.quantity)} for item in items],
-            })
-        return JsonResponse({"message": "Invoice refunded and stock restored.", "sale": sale_data(sale)})
-    except Exception:
-        return JsonResponse({"detail": "Unable to process refund."}, status=400)
-
+    return JsonResponse(
+        {"detail": "Direct refunds are disabled. Submit a refund request for Owner approval."},
+        status=410,
+    )
 
 def refund_request_data(refund):
     return {
