@@ -21,12 +21,29 @@ def dashboard_stats(request):
     present_today = attendance_scope.filter(date=today, status='Present').count()
     absent_today = attendance_scope.filter(date=today, status='Absent').count()
 
-    payroll_scope = Payroll.objects.filter(employee__in=employee_scope)
+    # TenantManager intentionally hides payroll and compliance rows from
+    # Managers. The dashboard may expose aggregate counts only, so use the
+    # base manager with explicit company + manager filters for this summary.
+    if request.company_role == 'Manager':
+        payroll_scope = Payroll._base_manager.filter(
+            employee__company_id=request.company.pk,
+            employee__manager_id=request.user.pk,
+        )
+    else:
+        payroll_scope = Payroll.objects.filter(employee__in=employee_scope)
+
     total_payroll = payroll_scope.count()
     pending_payroll = payroll_scope.filter(status='Pending').count()
     paid_payroll = payroll_scope.filter(status='Paid').count()
 
-    compliance_scope = ComplianceDocument.objects.filter(employee__in=employee_scope)
+    if request.company_role == 'Manager':
+        compliance_scope = ComplianceDocument._base_manager.filter(
+            employee__company_id=request.company.pk,
+            employee__manager_id=request.user.pk,
+        )
+    else:
+        compliance_scope = ComplianceDocument.objects.filter(employee__in=employee_scope)
+
     valid_documents = compliance_scope.filter(status='Valid').count()
     expiring_documents = compliance_scope.filter(status='Expiring Soon').count()
     expired_documents = compliance_scope.filter(status='Expired').count()
