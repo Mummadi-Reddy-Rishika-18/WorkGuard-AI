@@ -1,7 +1,7 @@
-
 from django.http import JsonResponse
 from django.utils import timezone
 from django.db.models import Sum
+
 from employees.models import Employee
 from attendance.models import Attendance
 from payroll.models import Payroll
@@ -11,136 +11,96 @@ from leave_management.models import LeaveRequest
 
 def dashboard_stats(request):
     today = timezone.localdate()
-
-    employee_scope = Employee.objects.all()
+    employee_scope = Employee.objects.filter(company=request.company)
     if request.company_role == 'Manager':
         employee_scope = employee_scope.filter(manager=request.user)
+
     total_employees = employee_scope.count()
     active_employees = employee_scope.filter(status='Active').count()
+    attendance_scope = Attendance.objects.filter(employee__in=employee_scope)
+    present_today = attendance_scope.filter(date=today, status='Present').count()
+    absent_today = attendance_scope.filter(date=today, status='Absent').count()
 
-    attendance_scope = Attendance.objects.all()
+    # TenantManager intentionally hides payroll and compliance rows from
+    # Managers. The dashboard may expose aggregate counts only, so use the
+    # base manager with explicit company + manager filters for this summary.
     if request.company_role == 'Manager':
-        attendance_scope = attendance_scope.filter(employee__manager=request.user)
-    present_today = attendance_scope.filter(
-        date=today,
-        status='Present'
-    ).count()
+        payroll_scope = Payroll._base_manager.filter(
+            employee__company_id=request.company.pk,
+            employee__manager_id=request.user.pk,
+        )
+    else:
+        payroll_scope = Payroll.objects.filter(employee__in=employee_scope)
 
-    absent_today = attendance_scope.filter(
-        date=today,
-        status='Absent'
-    ).count()
-
-    total_payroll = Payroll.objects.count()
-    pending_payroll = Payroll.objects.filter(status='Pending').count()
-    paid_payroll = Payroll.objects.filter(status='Paid').count()
-
-    valid_documents = ComplianceDocument.objects.filter(
-        status='Valid'
-    ).count()
-
-    expiring_documents = ComplianceDocument.objects.filter(
-        status='Expiring Soon'
-    ).count()
-
-    expired_documents = ComplianceDocument.objects.filter(
-        status='Expired'
-    ).count()
+    total_payroll = payroll_scope.count()
+    pending_payroll = payroll_scope.filter(status='Pending').count()
+    paid_payroll = payroll_scope.filter(status='Paid').count()
 
     if request.company_role == 'Manager':
-        pending_leaves = LeaveRequest.objects.filter(status='Pending', employee__manager=request.user).count()
-        return JsonResponse({
-            'employees': {'total': total_employees, 'active': active_employees},
-            'attendance': {'present_today': present_today, 'absent_today': absent_today},
-            'payroll': {'total_records': 0, 'pending': 0, 'paid': 0},
-            'compliance': {'valid': 0, 'expiring_soon': 0, 'expired': 0},
+        compliance_scope = ComplianceDocument._base_manager.filter(
+            employee__company_id=request.company.pk,
+            employee__manager_id=request.user.pk,
+        )
+    else:
+        compliance_scope = ComplianceDocument.objects.filter(employee__in=employee_scope)
+
+    valid_documents = compliance_scope.filter(status='Valid').count()
+    expiring_documents = compliance_scope.filter(status='Expiring Soon').count()
+    expired_documents = compliance_scope.filter(status='Expired').count()
+
+    data = {
+        'employees': {'total': total_employees, 'active': active_employees},
+        'attendance': {'present_today': present_today, 'absent_today': absent_today},
+        'payroll': {'total_records': total_payroll, 'pending': pending_payroll, 'paid': paid_payroll},
+        'compliance': {'valid': valid_documents, 'expiring_soon': expiring_documents, 'expired': expired_documents},
+    }
+    if request.company_role == 'Manager':
+        current_month = payroll_scope.filter(month=today.month, year=today.year)
+        data['payroll'].update({
+            'current_month_records': current_month.count(),
+            'current_month_pending': current_month.filter(status='Pending').count(),
+            'current_month_paid': current_month.filter(status='Paid').count(),
         })
-
-    return JsonResponse({
-        'employees': {
-            'total': total_employees,
-            'active': active_employees
-        },
-        'attendance': {
-            'present_today': present_today,
-            'absent_today': absent_today
-        },
-        'payroll': {
-            'total_records': total_payroll,
-            'pending': pending_payroll,
-            'paid': paid_payroll
-        },
-        'compliance': {
-            'valid': valid_documents,
-            'expiring_soon': expiring_documents,
-            'expired': expired_documents
-        }
-    })
+        data['leaves'] = {'pending': LeaveRequest.objects.filter(status='Pending', employee__in=employee_scope).count()}
+    return JsonResponse(data)
 
 
 def monthly_hr_analytics(request):
     today = timezone.localdate()
-
     attendance_data = []
     payroll_data = []
-
-    # Last 6 calendar months, including the current month
     for offset in range(5, -1, -1):
         month_index = today.month - offset
         year = today.year
-
         while month_index <= 0:
             month_index += 12
             year -= 1
 
-        # Attendance records for this month
         attendance_records = Attendance.objects.filter(
-            date__year=year,
-            date__month=month_index
+            employee__company=request.company, date__year=year, date__month=month_index
         )
         if request.company_role == 'Manager':
             attendance_records = attendance_records.filter(employee__manager=request.user)
-
-        present = attendance_records.filter(
-            status='Present'
-        ).count()
-
-        absent = attendance_records.filter(
-            status='Absent'
-        ).count()
-
-        total = attendance_records.count()
-
+        present = attendance_records.filter(status='Present').count()
+        absent = attendance_records.filter(status='Absent').count()
         attendance_data.append({
             'month': f'{year}-{month_index:02d}',
             'present': present,
             'absent': absent,
-            'total': total
+            'total': attendance_records.count(),
         })
 
-        # Payroll records for this month
-        payroll_records = Payroll.objects.filter(
-            year=year,
-            month=month_index
-        )
-
-        paid_amount = payroll_records.filter(
-            status='Paid'
-        ).aggregate(total=Sum('net_salary'))['total'] or 0
-
-        pending_amount = payroll_records.filter(
-            status='Pending'
-        ).aggregate(total=Sum('net_salary'))['total'] or 0
-
-        total_amount = paid_amount + pending_amount
-
-        payroll_data.append({
-            'month': f'{year}-{month_index:02d}',
-            'paid_amount': float(paid_amount),
-            'pending_amount': float(pending_amount),
-            'total_amount': float(total_amount)
-        })
-
-    if request.company_role == 'Manager':
-        return JsonResponse({'attendance_trends': attendance_data, 'payroll_trends': []})
+        # Salary amounts are returned only to Owners.
+        if request.company_role != 'Manager':
+            payroll_records = Payroll.objects.filter(
+                employee__company=request.company, year=year, month=month_index
+            )
+            paid_amount = payroll_records.filter(status='Paid').aggregate(total=Sum('net_salary'))['total'] or 0
+            pending_amount = payroll_records.filter(status='Pending').aggregate(total=Sum('net_salary'))['total'] or 0
+            payroll_data.append({
+                'month': f'{year}-{month_index:02d}',
+                'paid_amount': float(paid_amount),
+                'pending_amount': float(pending_amount),
+                'total_amount': float(paid_amount + pending_amount),
+            })
     return JsonResponse({'attendance_trends': attendance_data, 'payroll_trends': payroll_data})

@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "core",
     "inventory",
     "sales",
+    "automation",
 ]
 
 # --------------------------------------------------
@@ -171,7 +172,7 @@ STORAGES = {
 FRONTEND_URL = os.environ.get(
     "FRONTEND_URL",
     (
-        "http://localhost:8501"
+        "http://localhost:5173"
         if DEBUG
         else "https://workguard-ai-ha8bux6926ymmmq6rlqqpc.streamlit.app"
     ),
@@ -236,7 +237,7 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_SSL_REDIRECT =  False
+    SECURE_SSL_REDIRECT = os.environ.get("DJANGO_SECURE_SSL_REDIRECT", "True").lower() == "true"
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
 
@@ -314,4 +315,17 @@ if SENTRY_DSN:
 
 ANALYTICS_ENABLED = (
     os.environ.get("ANALYTICS_ENABLED", "False").lower() == "true"
+)
+
+
+# Optional server-side generative assistant (never expose this key to Vite).
+WORKGUARD_AI_API_KEY = os.environ.get("WORKGUARD_AI_API_KEY", "")
+WORKGUARD_AI_BASE_URL = os.environ.get(
+    "WORKGUARD_AI_BASE_URL", "https://api.openai.com/v1"
+)
+WORKGUARD_AI_MODEL = os.environ.get("WORKGUARD_AI_MODEL", "gpt-4o-mini")
+WORKGUARD_AI_TIMEOUT = float(os.environ.get("WORKGUARD_AI_TIMEOUT", "18"))
+
+WORKGUARD_AI_SHARE_COMPANY_CONTEXT = (
+    os.environ.get("WORKGUARD_AI_SHARE_COMPANY_CONTEXT", "False").lower() == "true"
 )

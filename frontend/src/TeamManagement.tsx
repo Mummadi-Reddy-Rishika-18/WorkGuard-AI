@@ -13,9 +13,11 @@ type Member = {
   role: string
   active: boolean
   created_at: string
+  module_permissions: string[]
 }
 
 type TeamRole = 'Owner' | 'Manager' | 'Employee'
+type AuditEntry = { id:number; action:string; entity_type:string; entity_id:string; actor:string; created_at:string; details:Record<string, unknown> }
 
 type AssignmentData = {
   managers: { id: number; name: string; email: string }[]
@@ -38,6 +40,9 @@ export default function TeamManagement() {
   const [copyMessage, setCopyMessage] = useState('')
   const [assignmentData, setAssignmentData] = useState<AssignmentData>({ managers: [], employees: [] })
   const [assignmentError, setAssignmentError] = useState('')
+  const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([])
+  const [auditError, setAuditError] = useState('')
+  const [auditFilters, setAuditFilters] = useState({ action: '', entity_type: '', from: '', to: '' })
 
   const [form, setForm] = useState({
     name: '',
@@ -120,6 +125,22 @@ export default function TeamManagement() {
     }
   }, [currentRole, loadAssignments])
 
+  const loadAuditLogs = useCallback(async (filters = auditFilters) => {
+    const token = sessionStorage.getItem('workguard_token') || ''
+    const params = new URLSearchParams({ limit: '500' })
+    Object.entries(filters).forEach(([key, value]) => { if (value.trim()) params.set(key, value.trim()) })
+    const response = await fetch('/api/auth/audit-logs/?' + params.toString(), { headers: { Authorization: 'Token ' + token } })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.detail || 'Unable to load audit logs.')
+    setAuditLogs(data.logs || [])
+  }, [auditFilters])
+
+  useEffect(() => {
+    if (currentRole === 'Owner') {
+      void loadAuditLogs().catch(error => setAuditError(error instanceof Error ? error.message : 'Unable to load audit logs.'))
+    }
+  }, [currentRole, loadAuditLogs])
+
   async function assignManager(employeeId: number, managerId: string) {
     const token = sessionStorage.getItem('workguard_token') || ''
     setAssignmentError('')
@@ -139,6 +160,38 @@ export default function TeamManagement() {
   }
 
   const isOwner = currentRole === 'Owner'
+  const modulePermissionOptions = [
+    { key: 'inventory.view', label: 'View inventory and stock' },
+    { key: 'inventory.manage_products', label: 'Add products and edit product details' },
+    { key: 'inventory.stock_update', label: 'Record stock movements' },
+    { key: 'inventory.manage_suppliers', label: 'Manage suppliers' },
+    { key: 'sales.view', label: 'View invoices and transactions' },
+    { key: 'sales.create_invoice', label: 'Create invoices' },
+    { key: 'sales.view_analytics', label: 'View sales analytics' },
+    { key: 'sales.override_price', label: 'Override invoice prices' },
+    { key: 'sales.refund', label: 'Refund invoices' },
+  ]
+
+  async function togglePermission(member: Member, permission: string, checked: boolean) {
+    const permissions = new Set(member.module_permissions || [])
+    if (checked) permissions.add(permission)
+    else permissions.delete(permission)
+    setError('')
+    try {
+      const token = sessionStorage.getItem('workguard_token') || ''
+      const response = await fetch('/api/auth/team/' + member.id + '/permissions/', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Token ' + token },
+        body: JSON.stringify({ permissions: Array.from(permissions) }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.detail || 'Unable to update module permissions.')
+      setMembers(previous => previous.map(item => item.id === member.id ? { ...item, module_permissions: data.permissions || [] } : item))
+      setMessage('Permissions updated for ' + member.name + '.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to update module permissions.')
+    }
+  }
   const isManager = currentRole === 'Manager'
   const canManageTeam = isOwner
 
@@ -399,6 +452,18 @@ export default function TeamManagement() {
         </section>
       )}
 
+      {isOwner && (
+        <section className="overflow-hidden rounded-xl border bg-white">
+          <div className="flex items-center justify-between border-b p-4">
+            <div><h3 className="font-semibold">Recent audit activity</h3><p className="mt-1 text-sm text-gray-500">Stock movements, invoices, price overrides, refunds and permission changes.</p></div>
+            <button type="button" onClick={() => void loadAuditLogs().catch(error => setAuditError(error instanceof Error ? error.message : 'Unable to load audit logs.'))} className="rounded border px-3 py-1.5 text-sm">Refresh</button>
+          </div>
+          {auditError && <p className="m-4 rounded bg-red-50 p-3 text-sm text-red-700">{auditError}</p>}
+          <div className="grid gap-3 border-b p-4 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs text-gray-500">Action contains<input className="mt-1 w-full rounded border p-2 text-sm" placeholder="e.g. REFUND" value={auditFilters.action} onChange={e=>setAuditFilters({...auditFilters,action:e.target.value})}/></label><label className="text-xs text-gray-500">Record type<input className="mt-1 w-full rounded border p-2 text-sm" placeholder="Sale, Product..." value={auditFilters.entity_type} onChange={e=>setAuditFilters({...auditFilters,entity_type:e.target.value})}/></label><label className="text-xs text-gray-500">From date<input type="date" className="mt-1 w-full rounded border p-2 text-sm" value={auditFilters.from} onChange={e=>setAuditFilters({...auditFilters,from:e.target.value})}/></label><label className="text-xs text-gray-500">To date<input type="date" className="mt-1 w-full rounded border p-2 text-sm" value={auditFilters.to} onChange={e=>setAuditFilters({...auditFilters,to:e.target.value})}/></label><div className="flex items-end gap-2"><button type="button" onClick={()=>void loadAuditLogs().catch(error=>setAuditError(error instanceof Error?error.message:'Unable to load audit logs.'))} className="rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white">Apply filters</button><button type="button" onClick={()=>{const cleared={action:'',entity_type:'',from:'',to:''};setAuditFilters(cleared);void loadAuditLogs(cleared).catch(error=>setAuditError(error instanceof Error?error.message:'Unable to load audit logs.'))}} className="rounded border px-3 py-2 text-sm">Clear</button></div></div>
+          {auditLogs.length === 0 ? <p className="p-5 text-sm text-gray-500">No audit activity recorded yet.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-gray-50 text-gray-500"><tr><th className="p-3">Time</th><th className="p-3">User</th><th className="p-3">Action</th><th className="p-3">Record</th><th className="p-3">Details</th></tr></thead><tbody>{auditLogs.map(log => <tr key={log.id} className="border-t"><td className="whitespace-nowrap p-3">{new Date(log.created_at).toLocaleString('en-IN')}</td><td className="p-3">{log.actor}</td><td className="p-3 font-medium">{log.action.replaceAll('_',' ')}</td><td className="p-3">{log.entity_type} #{log.entity_id}</td><td className="max-w-sm p-3 text-xs text-gray-600">{JSON.stringify(log.details)}</td></tr>)}</tbody></table></div>}
+        </section>
+      )}
+
       {/* Company accounts */}
       <section className="overflow-hidden rounded-xl border bg-white">
 
@@ -439,6 +504,7 @@ export default function TeamManagement() {
                   <th className="p-3">Email</th>
                   <th className="p-3">Role</th>
                   <th className="p-3">Status</th>
+                  {isOwner && <th className="p-3">Module access</th>}
                   {isOwner && <th className="p-3">Account</th>}
                 </tr>
               </thead>
@@ -470,6 +536,7 @@ export default function TeamManagement() {
                         {member.active ? 'Active' : 'Inactive'}
                       </span>
                     </td>
+                    {isOwner && <td className="p-3 min-w-64"><details><summary className="cursor-pointer text-blue-700">{(member.module_permissions || []).length} permission(s) assigned</summary><div className="mt-2 space-y-2 rounded-lg border bg-gray-50 p-3">{modulePermissionOptions.map(option => <label key={option.key} className="flex items-start gap-2 text-xs"><input type="checkbox" checked={(member.module_permissions || []).includes(option.key)} onChange={event => void togglePermission(member, option.key, event.target.checked)} className="mt-0.5"/><span>{option.label}</span></label>)}</div></details></td>}
                     {isOwner && <td className="p-3"><button type="button" onClick={async () => { try { await request('POST', { active: !member.active, __path: member.id }); await load() } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update account.') } }} className="rounded border px-2 py-1 text-xs">{member.active ? 'Disable' : 'Enable'}</button></td>}
 
                   </tr>

@@ -34,7 +34,7 @@ from reportlab.platypus import (
 # 1. FETCH INDIVIDUAL REPORT DATA
 # =========================================================
 
-def get_report_data(report_type):
+def get_report_data(report_type, request):
     """
     Fetch report information from the database.
     Returns title, column headings and rows.
@@ -218,6 +218,18 @@ def get_report_data(report_type):
 
 
 # =========================================================
+# EXCEL EXPORT SAFETY
+# =========================================================
+
+def safe_excel_value(value):
+    """Keep user-controlled text from being interpreted as an Excel formula."""
+    text = str(value) if value is not None else "-"
+    if text.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
+# =========================================================
 # 2. GENERATE INDIVIDUAL EXCEL REPORT
 # =========================================================
 
@@ -300,7 +312,7 @@ def generate_excel(title, headers, rows):
             cell = worksheet.cell(
                 row=row_index,
                 column=column_index,
-                value=str(value) if value is not None else "-",
+                value=safe_excel_value(value),
             )
 
             cell.alignment = Alignment(
@@ -845,7 +857,7 @@ def generate_workforce_excel(request):
 
     for report_type, sheet_name in report_types:
 
-        title, headers, rows = get_report_data(report_type)
+        title, headers, rows = get_report_data(report_type, request)
 
         if title is None:
             continue
@@ -933,7 +945,7 @@ def generate_workforce_excel(request):
                 cell = worksheet.cell(
                     row=row_index,
                     column=column_index,
-                    value=str(value) if value is not None else "-",
+                    value=safe_excel_value(value),
                 )
 
                 cell.alignment = Alignment(
@@ -1109,7 +1121,7 @@ def generate_workforce_excel(request):
             cell = risk_sheet.cell(
                 row=row_index,
                 column=column_index,
-                value=str(value) if value is not None else "-",
+                value=safe_excel_value(value),
             )
 
             cell.alignment = Alignment(
@@ -1238,7 +1250,7 @@ def report_download(request, report_type, file_format):
         return response
 
     # Existing individual reports
-    title, headers, rows = get_report_data(report_type)
+    title, headers, rows = get_report_data(report_type, request)
 
     if title is None:
 

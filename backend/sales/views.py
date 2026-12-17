@@ -9,6 +9,7 @@ from django.db.models import Sum
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.html import escape
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from reportlab.lib import colors
@@ -28,7 +29,8 @@ from reportlab.platypus import (
 )
 
 from inventory.models import Product, StockMovement
-from .models import Sale, SaleItem
+from accounts.permissions import has_module_permission, audit_event
+from .models import Sale, SaleItem, RefundRequest
 
 
 def sale_data(s):
@@ -44,6 +46,7 @@ def sale_data(s):
         "created_at": s.created_at.isoformat(),
         "items": [
             {
+                "id": i.id,
                 "product_id": i.product_id,
                 "product_name": i.product_name,
                 "quantity": str(i.quantity),
@@ -668,17 +671,17 @@ def sales(request):
                         status=409,
                     )
 
-                price = Decimal(
-                    str(
-                        line.get(
-                            "unit_price",
-                            product.selling_price,
-                        )
-                    )
-                )
-
+                price = Decimal(str(line.get("unit_price", product.selling_price)))
                 if price < 0:
                     raise ValueError
+                if price != product.selling_price and not has_module_permission(request, "sales.override_price"):
+                    return JsonResponse({"detail": "You are not authorized to override product selling prices."}, status=403)
+                if price != product.selling_price:
+                    audit_event(request, "SALES_PRICE_OVERRIDE", "Product", product.pk, {
+                        "sku": product.sku,
+                        "standard_price": str(product.selling_price),
+                        "invoice_price": str(price),
+                    })
 
                 amount = qty * price
                 subtotal += amount
@@ -754,11 +757,10 @@ def sales(request):
                     reference=sale.invoice_number,
                     notes="Sale stock deduction",
                 )
+                audit_event(request, "STOCK_MOVEMENT_RECORDED", "Product", product.pk, {"movement_type": "OUT", "quantity": str(qty), "reference": sale.invoice_number, "reason": "invoice"})
 
-        return JsonResponse(
-            sale_data(sale),
-            status=201,
-        )
+        audit_event(request, "SALES_INVOICE_CREATED", "Sale", sale.pk, {"invoice_number": sale.invoice_number, "total": str(sale.total), "payment_status": sale.payment_status, "items": [{"product_id": p.pk, "quantity": str(q), "unit_price": str(price)} for p, q, price, amount in prepared]})
+        return JsonResponse(sale_data(sale), status=201)
 
     except Product.DoesNotExist:
         return JsonResponse(
@@ -830,3 +832,121 @@ def sales_analytics(request):
         "daily_sales": daily,
         "top_products": top_products,
     })
+
+
+@csrf_exempt
+def refund_sale(request, sale_id):
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed."}, status=405)
+    if not has_module_permission(request, "sales.refund"):
+        return JsonResponse({"detail": "You are not authorized to request refunds."}, status=403)
+    return JsonResponse(
+        {"detail": "Direct refunds are disabled. Submit a refund request for Owner approval."},
+        status=410,
+    )
+
+def refund_request_data(refund):
+    return {
+        "id": refund.id,
+        "sale_id": refund.sale_id,
+        "invoice_number": refund.sale.invoice_number,
+        "amount": str(refund.amount),
+        "reason": refund.reason,
+        "items": refund.items,
+        "status": refund.status,
+        "requested_by": refund.requested_by.email if refund.requested_by else "",
+        "reviewed_by": refund.reviewed_by.email if refund.reviewed_by else "",
+        "review_notes": refund.review_notes,
+        "created_at": refund.created_at.isoformat(),
+        "reviewed_at": refund.reviewed_at.isoformat() if refund.reviewed_at else None,
+    }
+
+
+@csrf_exempt
+def refund_requests(request):
+    if request.method == "GET":
+        rows = RefundRequest.objects.filter(company=request.company).select_related("sale", "requested_by", "reviewed_by")
+        return JsonResponse({"refunds": [refund_request_data(row) for row in rows]})
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed."}, status=405)
+    try:
+        data = json.loads(request.body or "{}")
+        reason = str(data.get("reason", "")).strip()
+        lines = data.get("items", [])
+        amount = Decimal(str(data.get("amount", "0")))
+        if not reason or len(reason) > 500 or not isinstance(lines, list) or not lines or amount <= 0:
+            return JsonResponse({"detail": "Provide a reason, refund amount and at least one returned item."}, status=400)
+        with transaction.atomic():
+            sale = Sale.objects.select_for_update().filter(pk=data.get("sale_id"), company=request.company).first()
+            if not sale or sale.payment_status == "Refunded":
+                return JsonResponse({"detail": "Paid invoice not found or already fully refunded."}, status=404)
+            if sale.payment_status != "Paid":
+                return JsonResponse({"detail": "Only paid invoices can be refunded."}, status=409)
+            reserved_amount = RefundRequest.objects.filter(sale=sale).exclude(status=RefundRequest.REJECTED).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+            if reserved_amount + amount > sale.total:
+                return JsonResponse({"detail": "Requested refunds exceed the remaining invoice balance."}, status=409)
+            normalized = []
+            for line in lines:
+                sale_item = SaleItem.objects.select_for_update().filter(pk=line.get("sale_item_id"), sale=sale).first()
+                if not sale_item:
+                    return JsonResponse({"detail": "A selected item does not belong to this invoice."}, status=400)
+                qty = Decimal(str(line.get("quantity", "0")))
+                if qty <= 0:
+                    return JsonResponse({"detail": "Returned quantities must be greater than zero."}, status=400)
+                prior_qty = Decimal("0")
+                for prior in RefundRequest.objects.filter(sale=sale).exclude(status=RefundRequest.REJECTED):
+                    for prior_line in prior.items:
+                        if int(prior_line.get("sale_item_id", 0)) == sale_item.pk:
+                            prior_qty += Decimal(str(prior_line.get("quantity", "0")))
+                if prior_qty + qty > sale_item.quantity:
+                    return JsonResponse({"detail": f"Returned quantity exceeds sold quantity for {sale_item.product_name}."}, status=409)
+                normalized.append({"sale_item_id": sale_item.pk, "product_id": sale_item.product_id, "quantity": str(qty), "product_name": sale_item.product_name})
+            refund = RefundRequest.objects.create(company=request.company, sale=sale, requested_by=request.user, amount=amount, reason=reason, items=normalized)
+            audit_event(request, "SALES_REFUND_REQUESTED", "RefundRequest", refund.pk, {"invoice_number": sale.invoice_number, "amount": str(amount), "items": normalized})
+        return JsonResponse({"message": "Refund request submitted for Owner approval.", "refund": refund_request_data(refund)}, status=201)
+    except (ValueError, TypeError, InvalidOperation, KeyError):
+        return JsonResponse({"detail": "Invalid refund request data."}, status=400)
+
+
+@csrf_exempt
+def review_refund(request, refund_id):
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed."}, status=405)
+    if getattr(request, "company_role", "") != "Owner":
+        return JsonResponse({"detail": "Only the Owner can approve or reject refunds."}, status=403)
+    try:
+        data = json.loads(request.body or "{}")
+        decision = data.get("decision")
+        notes = str(data.get("notes", "")).strip()[:500]
+        if decision not in ("approve", "reject"):
+            return JsonResponse({"detail": "Decision must be approve or reject."}, status=400)
+        with transaction.atomic():
+            refund = RefundRequest.objects.select_for_update().select_related("sale").filter(pk=refund_id, company=request.company).first()
+            if not refund:
+                return JsonResponse({"detail": "Refund request not found."}, status=404)
+            if refund.status != RefundRequest.PENDING:
+                return JsonResponse({"detail": "This refund request has already been reviewed."}, status=409)
+            sale = Sale.objects.select_for_update().get(pk=refund.sale_id, company=request.company)
+            if decision == "approve":
+                for line in refund.items:
+                    sale_item = SaleItem.objects.select_related("product").get(pk=line["sale_item_id"], sale=sale)
+                    product = Product.objects.select_for_update().get(pk=sale_item.product_id, company=request.company)
+                    qty = Decimal(str(line["quantity"]))
+                    product.quantity += qty
+                    product.save(update_fields=["quantity", "updated_at"])
+                    StockMovement.objects.create(company=request.company, product=product, movement_type=StockMovement.IN, quantity=qty, reference=sale.invoice_number, notes=f"Approved partial refund #{refund.pk}")
+                refund.status = RefundRequest.APPROVED
+                approved_total = RefundRequest.objects.filter(sale=sale, status=RefundRequest.APPROVED).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+                if approved_total + refund.amount >= sale.total:
+                    sale.payment_status = "Refunded"
+                sale.save(update_fields=["payment_status"])
+            else:
+                refund.status = RefundRequest.REJECTED
+            refund.reviewed_by = request.user
+            refund.reviewed_at = timezone.now()
+            refund.review_notes = notes
+            refund.save(update_fields=["status", "reviewed_by", "reviewed_at", "review_notes"])
+            audit_event(request, f"SALES_REFUND_{refund.status.upper()}", "RefundRequest", refund.pk, {"invoice_number": sale.invoice_number, "amount": str(refund.amount), "notes": notes})
+        return JsonResponse({"message": f"Refund {refund.status.lower()}.", "refund": refund_request_data(refund), "sale": sale_data(sale)})
+    except (ValueError, TypeError, KeyError, SaleItem.DoesNotExist, Product.DoesNotExist):
+        return JsonResponse({"detail": "Unable to review this refund request."}, status=400)

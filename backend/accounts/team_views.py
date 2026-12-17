@@ -11,6 +11,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from employees.models import Employee
 from .models import AccountProfile, CompanyMembership
+from .permissions import MODULE_PERMISSION_LABELS, audit_event
 
 User = get_user_model()
 
@@ -33,7 +34,7 @@ def team_members(request):
         return JsonResponse({"current_role": role, "members": [{
             "id": row.pk, "name": row.user.get_full_name() or row.user.email or row.user.username,
             "email": row.user.email, "role": row.role,
-            "active": row.is_active and row.user.is_active, "created_at": row.created_at.isoformat()
+            "active": row.is_active and row.user.is_active, "module_permissions": row.module_permissions or [], "created_at": row.created_at.isoformat()
         } for row in rows]})
     if role != CompanyMembership.ROLE_OWNER:
         return JsonResponse({"detail": "Only the Owner can create Manager and Employee accounts."}, status=403)
@@ -70,7 +71,7 @@ def team_members(request):
             user.first_name, user.last_name = parts[0], parts[1] if len(parts) > 1 else ""
             user.save(update_fields=["first_name", "last_name"])
             AccountProfile.objects.create(user=user, email_verified=True, must_change_password=True)
-            CompanyMembership.objects.create(company=company, user=user, role=role_to_create, is_active=True)
+            CompanyMembership.objects.create(company=company, user=user, role=role_to_create, is_active=True, module_permissions=[])
     except IntegrityError:
         return JsonResponse({"detail": "Could not create this account because the email or membership is already in use."}, status=400)
     return JsonResponse({"message": f"{role_to_create} account created successfully.", "member": {"id": user.pk, "name": name, "email": email, "role": role_to_create}, "temporary_password": temporary_password, "password_note": "Copy this temporary password now and share it securely. It is shown only once. The user must change it at first login."}, status=201)
@@ -161,3 +162,95 @@ def manager_assignments(request):
         })
     except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
         return JsonResponse({"detail": "Provide a valid employee_id and manager_id."}, status=400)
+
+
+@csrf_exempt
+@require_http_methods(["PATCH"])
+def set_member_module_permissions(request, membership_id):
+    company, role = _company_role(request)
+    if company is None or role != CompanyMembership.ROLE_OWNER:
+        return JsonResponse({"detail": "Only the Owner can manage module permissions."}, status=403)
+    try:
+        data = json.loads(request.body or b"{}")
+        permissions = data.get("permissions")
+        if not isinstance(permissions, list) or any(not isinstance(item, str) for item in permissions):
+            raise ValueError
+        if len(set(permissions)) != len(permissions) or any(item not in MODULE_PERMISSION_LABELS for item in permissions):
+            return JsonResponse({"detail": "One or more module permissions are invalid."}, status=400)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError, AttributeError):
+        return JsonResponse({"detail": "Provide permissions as a list of valid permission keys."}, status=400)
+    member = CompanyMembership.objects.select_related("user").filter(pk=membership_id, company=company).first()
+    if member is None:
+        return JsonResponse({"detail": "Team member not found."}, status=404)
+    if member.role == CompanyMembership.ROLE_OWNER or member.user_id == company.owner_id:
+        return JsonResponse({"detail": "Owner permissions cannot be changed."}, status=400)
+    enabled = set(company.enabled_modules or ["workforce"])
+    for permission in permissions:
+        module = permission.split(".", 1)[0]
+        if module not in enabled:
+            return JsonResponse({"detail": f"Enable the {module} module in Business Settings before assigning its permissions."}, status=400)
+    previous = member.module_permissions or []
+    granted = set(permissions)
+    # Operational permissions imply the minimum read capability needed by the UI.
+    if granted.intersection({"inventory.manage_products", "inventory.stock_update", "inventory.manage_suppliers"}):
+        granted.add("inventory.view")
+    if granted.intersection({"sales.create_invoice", "sales.view_analytics", "sales.refund", "sales.override_price"}):
+        granted.update({"sales.view", "inventory.view"})
+    if "sales.override_price" in granted:
+        granted.add("sales.create_invoice")
+    if "sales.refund" in granted:
+        granted.add("sales.view")
+    member.module_permissions = sorted(granted)
+    member.save(update_fields=["module_permissions"])
+    audit_event(request, "MODULE_PERMISSIONS_UPDATED", "CompanyMembership", member.pk, {
+        "member_email": member.user.email,
+        "role": member.role,
+        "previous_permissions": previous,
+        "new_permissions": member.module_permissions,
+    })
+    return JsonResponse({"message": "Module permissions updated successfully.", "member_id": member.pk, "permissions": member.module_permissions})
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def audit_logs(request):
+    company, role = _company_role(request)
+    if company is None or role != CompanyMembership.ROLE_OWNER:
+        return JsonResponse({"detail": "Only the Owner can view audit logs."}, status=403)
+    from .models import AuditLog
+    rows = AuditLog.objects.filter(company=company).select_related("actor")
+    action = request.GET.get("action", "").strip()
+    entity_type = request.GET.get("entity_type", "").strip()
+    date_from = request.GET.get("from", "").strip()
+    date_to = request.GET.get("to", "").strip()
+    if action:
+        rows = rows.filter(action__icontains=action[:80])
+    if entity_type:
+        rows = rows.filter(entity_type__iexact=entity_type[:80])
+    if date_from:
+        from django.utils.dateparse import parse_date
+        parsed_from = parse_date(date_from)
+        if parsed_from is None:
+            return JsonResponse({"detail": "Use YYYY-MM-DD for the from date."}, status=400)
+        rows = rows.filter(created_at__date__gte=parsed_from)
+    if date_to:
+        from django.utils.dateparse import parse_date
+        parsed_to = parse_date(date_to)
+        if parsed_to is None:
+            return JsonResponse({"detail": "Use YYYY-MM-DD for the to date."}, status=400)
+        rows = rows.filter(created_at__date__lte=parsed_to)
+    try:
+        limit = min(max(int(request.GET.get("limit", 200)), 1), 500)
+    except (TypeError, ValueError):
+        return JsonResponse({"detail": "Limit must be a number between 1 and 500."}, status=400)
+    rows = rows[:limit]
+    return JsonResponse({"logs": [{
+        "id": row.pk,
+        "action": row.action,
+        "entity_type": row.entity_type,
+        "entity_id": row.entity_id,
+        "details": row.details,
+        "actor": (row.actor.get_full_name() or row.actor.email) if row.actor else "Deleted user",
+        "created_at": row.created_at.isoformat(),
+        "ip_address": row.ip_address,
+    } for row in rows]})

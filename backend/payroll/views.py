@@ -18,6 +18,16 @@ def error_response(message, status=400):
     return JsonResponse({'error': message}, status=status)
 
 
+def owner_only(request):
+    return getattr(request, 'company_role', None) == 'Owner'
+
+
+def owner_required_response(request):
+    if not owner_only(request):
+        return error_response('Only the business Owner can manage company payroll.', 403)
+    return None
+
+
 def parse_salary(value, field_name):
     try:
         amount = Decimal(str(value))
@@ -42,10 +52,15 @@ def validate_month_year(month, year):
 
 
 def payroll_list(request):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'GET':
         return error_response('Only GET allowed', 405)
 
-    records = Payroll.objects.select_related('employee').all()
+    records = Payroll.objects.select_related('employee').filter(
+        employee__company=request.company
+    )
 
     data = []
 
@@ -99,6 +114,9 @@ def my_payroll_list(request):
 
 @csrf_exempt
 def payroll_create(request):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'POST':
         return error_response('Only POST allowed', 405)
 
@@ -110,6 +128,7 @@ def payroll_create(request):
             return error_response('Employee ID is required')
 
         employee = Employee.objects.filter(
+            company=request.company,
             employee_id=employee_id
         ).first()
 
@@ -168,10 +187,16 @@ def payroll_create(request):
 
 @csrf_exempt
 def payroll_update(request, payroll_id):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'PUT':
         return error_response('Only PUT allowed', 405)
 
-    payroll = get_object_or_404(Payroll, id=payroll_id)
+    payroll = get_object_or_404(
+        Payroll.objects.filter(employee__company=request.company),
+        id=payroll_id,
+    )
 
     if payroll.status == 'Paid':
         return error_response(
@@ -183,6 +208,7 @@ def payroll_update(request, payroll_id):
 
         if 'employee_id' in body:
             employee = Employee.objects.filter(
+                company=request.company,
                 employee_id=body['employee_id']
             ).first()
 
@@ -229,10 +255,16 @@ def payroll_update(request, payroll_id):
 
 @csrf_exempt
 def payroll_mark_paid(request, payroll_id):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'POST':
         return error_response('Only POST allowed', 405)
 
-    payroll = get_object_or_404(Payroll, id=payroll_id)
+    payroll = get_object_or_404(
+        Payroll.objects.filter(employee__company=request.company),
+        id=payroll_id,
+    )
 
     if payroll.status == 'Paid':
         return error_response('Payroll is already marked as paid')
@@ -247,10 +279,16 @@ def payroll_mark_paid(request, payroll_id):
 
 @csrf_exempt
 def payroll_delete(request, payroll_id):
+    denied = owner_required_response(request)
+    if denied:
+        return denied
     if request.method != 'DELETE':
         return error_response('Only DELETE allowed', 405)
 
-    payroll = get_object_or_404(Payroll, id=payroll_id)
+    payroll = get_object_or_404(
+        Payroll.objects.filter(employee__company=request.company),
+        id=payroll_id,
+    )
 
     payroll.delete()
 
@@ -261,7 +299,9 @@ def payroll_delete(request, payroll_id):
 
 def payroll_salary_slip(request, payroll_id):
     payroll = get_object_or_404(
-        Payroll.objects.select_related('employee'),
+        Payroll.objects.select_related('employee').filter(
+            employee__company=request.company
+        ),
         id=payroll_id,
         **({'employee': request.employee} if request.company_role == 'Employee' else {})
     )

@@ -16,6 +16,8 @@ from attendance.models import Attendance
 from payroll.models import Payroll
 from compliance.models import ComplianceDocument
 
+from .ai_provider import generate_answer
+
 
 # ==========================================================
 # CONFIGURATION
@@ -731,18 +733,21 @@ def answer_indian_compliance_topics(question):
 # EMPLOYEE PROFILE, PAYROLL AND ATTENDANCE
 # ==========================================================
 
-def answer_employee_profile(employee):
-    return (
-        f"EMPLOYEE PROFILE — {employee.full_name}\n\n"
-        f"Employee ID: {employee.employee_id}\n"
-        f"Department: {employee.department or 'Not specified'}\n"
-        f"Designation: {employee.designation or 'Not specified'}\n"
-        f"Email: {employee.email or 'Not specified'}\n"
-        f"Phone: {employee.phone or 'Not specified'}\n"
-        f"Joining Date: {format_date(employee.joining_date)}\n"
-        f"Employment Status: {employee.status}\n"
-        f"Monthly Salary: {format_money(employee.monthly_salary)}"
-    )
+def answer_employee_profile(employee, include_salary=True):
+    lines = [
+        f"EMPLOYEE PROFILE — {employee.full_name}",
+        "",
+        f"Employee ID: {employee.employee_id}",
+        f"Department: {employee.department or 'Not specified'}",
+        f"Designation: {employee.designation or 'Not specified'}",
+        f"Email: {employee.email or 'Not specified'}",
+        f"Phone: {employee.phone or 'Not specified'}",
+        f"Joining Date: {format_date(employee.joining_date)}",
+        f"Employment Status: {employee.status}",
+    ]
+    if include_salary:
+        lines.append(f"Monthly Salary: {format_money(employee.monthly_salary)}")
+    return "\n".join(lines)
 
 
 def answer_employee_payroll(employee, question):
@@ -828,7 +833,7 @@ def answer_employee_attendance(employee, question):
     return heading + "\n\n" + "\n".join(lines)
 
 
-def answer_employee_question(employee, question):
+def answer_employee_question(employee, question, include_salary=True):
     normalized = normalize_text(question)
 
     if is_compliance_question(normalized):
@@ -846,7 +851,7 @@ def answer_employee_question(employee, question):
     ]):
         return answer_employee_payroll(employee, normalized)
 
-    return answer_employee_profile(employee)
+    return answer_employee_profile(employee, include_salary=include_salary)
 
 
 # ==========================================================
@@ -1757,12 +1762,45 @@ def is_hr_priority_question(question):
 # MAIN QUESTION HANDLER
 # ==========================================================
 
-def answer_question(question):
+def answer_question(question, role=None):
     original_question = str(question or "").strip()
     normalized = normalize_text(original_question)
 
     if not normalized:
         return "Please enter a question."
+
+    # Managers can use the assistant for workforce operations, but not for
+    # salary, payroll, compensation, or compliance information.
+    if role == "Manager":
+        restricted_terms = [
+            "salary", "payroll", "compensation", "remuneration", "earn", "bonus", "commission", "stipend", "gross pay", "net pay", "take home", "cost to company", "payroll cost", "staff cost", "wage rate", "salary range",
+            "wage", "wages", "earning", "earnings", "income",
+            "payment", "payments", "paid", "payslip", "pay slip", "pay package", "compensation package",
+            "deduction", "deductions", "ctc", "highest paid",
+            "salary expense", "payroll anomaly", "payroll anomalies",
+            "compliance", "document expiry", "expired document",
+            "expiring document", "renewal reminder",
+        ]
+        if (
+            contains_any(normalized, restricted_terms)
+            or has_word(normalized, "pay")
+            or is_compliance_question(normalized)
+            or is_hr_priority_question(normalized)
+        ):
+            return (
+                "Your Manager role does not have access to salary, payroll, "
+                "or compliance information. Please contact the business Owner."
+            )
+        # These company-wide summaries include payroll and compliance metrics.
+        if (
+            is_hr_insights_question(normalized)
+            or is_company_summary_question(normalized)
+            or is_comparison_question(normalized)
+        ):
+            return (
+                "This company-wide summary may include restricted financial "
+                "or compliance information. Please contact the business Owner."
+            )
 
     # HR action priorities
     if is_hr_priority_question(normalized):
@@ -1842,7 +1880,11 @@ def answer_question(question):
     employee = get_employee_from_question(normalized)
 
     if employee:
-        return answer_employee_question(employee, normalized)
+        return answer_employee_question(
+            employee,
+            normalized,
+            include_salary=(role != "Manager"),
+        )
 
     # Compliance risk and reminders
     if contains_any(normalized, [
@@ -1919,6 +1961,22 @@ def answer_question(question):
         "employee", "employees", "staff", "workforce", "team",
     ]):
         return answer_employee_statistics(normalized)
+
+    # Role-specific help prevents suggesting features the Manager cannot use.
+    if role == "Manager":
+        return (
+            "HELLO! I'M WORKGUARD AI\n\n"
+            "As a Manager, I can help with your assigned employees, "
+            "attendance, leave and workforce operations.\n\n"
+            "TRY ASKING:\n"
+            "• Show my assigned employees.\n"
+            "• Show Rahul Sharma's employee profile.\n"
+            "• Show attendance for today.\n"
+            "• Which assigned employees were absent today?\n"
+            "• Show pending leave requests.\n\n"
+            "Salary, payroll, compliance documents, inventory and "
+            "sales information are restricted to the business Owner."
+        )
 
     # Default help response
     return (
@@ -2024,11 +2082,41 @@ def assistant_ask(request):
                 ),
             }, status=400)
 
-        answer = answer_question(question)
+        role = getattr(request, "company_role", None)
+        answer = answer_question(question, role=role)
+        ai_mode = "rules"
+
+        # Employee access remains on the existing self-scoped deterministic
+        # assistant. Managers are never allowed to send restricted questions
+        # or answers to an external AI provider.
+        restricted_manager_answer = (
+            role == "Manager"
+            and (
+                "does not have access" in answer.lower()
+                or "please contact the business owner" in answer.lower()
+            )
+        )
+        if role in ("Owner", "Manager") and not restricted_manager_answer:
+            try:
+                generated = generate_answer(
+                    question=question,
+                    factual_context=answer,
+                    role=role,
+                    company_name=getattr(
+                        getattr(request, "company", None), "name", "WorkGuard workspace"
+                    ),
+                )
+                if generated:
+                    answer = generated
+                    ai_mode = "generative"
+            except Exception:
+                # Keep the deterministic assistant available if AI fails.
+                pass
 
         return JsonResponse({
             "success": True,
             "answer": answer,
+            "ai_mode": ai_mode,
         })
 
     except Exception:

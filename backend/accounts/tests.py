@@ -1,8 +1,10 @@
 
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 
 from accounts.models import Company
 from accounts.tenant import (
@@ -291,3 +293,177 @@ class RoleAccessTests(TestCase):
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 403)
+
+    def test_manager_cannot_delete_assigned_employee_records(self):
+        self.authenticate(self.manager)
+        response = self.client.delete(f"/api/employees/delete/{self.assigned_employee.pk}/")
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Employee._base_manager.filter(pk=self.assigned_employee.pk).exists())
+
+    def test_manager_can_delete_assigned_pending_leave_with_delete_method(self):
+        leave = LeaveRequest.objects.create(
+            employee=self.assigned_employee,
+            leave_type="Casual",
+            start_date=date(2026, 12, 10),
+            end_date=date(2026, 12, 10),
+            reason="Personal work",
+        )
+        self.authenticate(self.manager)
+        response = self.client.delete(f"/api/leaves/delete/{leave.pk}/")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertFalse(LeaveRequest.objects.filter(pk=leave.pk).exists())
+
+    def test_manager_dashboard_exposes_only_assigned_payroll_and_compliance_counts(self):
+        today = timezone.localdate()
+        Payroll.objects.create(
+            employee=self.assigned_employee,
+            month=today.month,
+            year=today.year,
+            basic_salary=Decimal("25000.00"),
+        )
+        Payroll.objects.create(
+            employee=self.unassigned_employee,
+            month=today.month,
+            year=today.year,
+            basic_salary=Decimal("30000.00"),
+        )
+        ComplianceDocument.objects.create(
+            employee=self.assigned_employee,
+            document_type="Employment Agreement",
+            document_name="Assigned agreement",
+            issue_date=today - timedelta(days=10),
+            expiry_date=today + timedelta(days=10),
+        )
+        ComplianceDocument.objects.create(
+            employee=self.unassigned_employee,
+            document_type="Employment Agreement",
+            document_name="Other agreement",
+            issue_date=today - timedelta(days=10),
+            expiry_date=today + timedelta(days=90),
+        )
+        self.authenticate(self.manager)
+        response = self.client.get("/api/dashboard/stats/")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["payroll"]["total_records"], 1)
+        self.assertEqual(data["payroll"]["pending"], 1)
+        self.assertEqual(data["payroll"]["current_month_records"], 1)
+        self.assertEqual(data["compliance"]["expiring_soon"], 1)
+        self.assertEqual(data["compliance"]["valid"], 0)
+        self.assertNotIn("25000", response.content.decode())
+        self.assertNotIn("30000", response.content.decode())
+
+    def test_manager_ai_assistant_blocks_payroll_and_compliance_questions(self):
+        self.authenticate(self.manager)
+        for question in ("What is Rahul's salary?", "Show compliance documents"):
+            response = self.client.post(
+                "/api/dashboard/assistant/ask/",
+                data={"question": question},
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("does not have access", response.json()["answer"])
+
+
+    def test_owner_manager_and_employee_can_log_in_with_correct_roles(self):
+        for user, expected_role in (
+            (self.owner, "Owner"),
+            (self.manager, "Manager"),
+            (self.employee_user, "Employee"),
+        ):
+            response = self.client.post(
+                "/api/auth/login/",
+                data={"email": user.email, "password": "Strong-Test-Password-2026!"},
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()["role"], expected_role)
+
+
+
+class PayrollAndInventoryHardeningTests(RoleAccessTests):
+    def test_manager_cannot_read_or_mutate_payroll_endpoints(self):
+        self.authenticate(self.manager)
+        self.assertEqual(self.client.get("/api/payroll/").status_code, 403)
+        self.assertEqual(self.client.post("/api/payroll/create/", data={}, content_type="application/json").status_code, 403)
+
+    def test_employee_cannot_read_company_payroll_list(self):
+        self.authenticate(self.employee_user)
+        self.assertEqual(self.client.get("/api/payroll/").status_code, 403)
+
+    def test_manager_without_inventory_grant_is_denied(self):
+        self.authenticate(self.manager)
+        self.assertEqual(self.client.get("/api/inventory/").status_code, 403)
+
+    def test_employee_without_sales_grant_is_denied(self):
+        self.authenticate(self.employee_user)
+        self.assertEqual(self.client.get("/api/sales/").status_code, 403)
+
+    def test_owner_can_filter_audit_log(self):
+        self.authenticate(self.owner)
+        response = self.client.get("/api/auth/audit-logs/?limit=10&action=STOCK")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("logs", response.json())
+
+
+from django.core.management import call_command
+from accounts.models import BusinessNotification
+from inventory.models import Product
+
+
+class BusinessNotificationTests(RoleAccessTests):
+    def test_low_stock_notification_command_is_idempotent(self):
+        Product.objects.create(company=self.company, name="Low Stock Test", sku="LOW-001", quantity="2", reorder_level="5")
+        call_command("generate_notifications")
+        call_command("generate_notifications")
+        self.assertEqual(BusinessNotification.objects.filter(company=self.company, category="low_stock").count(), 1)
+
+    def test_manager_sees_only_inventory_alerts_when_inventory_permission_is_granted(self):
+        BusinessNotification.objects.create(company=self.company, dedup_key="stock-alert", category="low_stock", title="Low stock", message="Stock alert")
+        BusinessNotification.objects.create(company=self.company, dedup_key="compliance-alert", category="compliance", title="Document expiry", message="Another employee document expires")
+        membership = CompanyMembership.objects.get(company=self.company, user=self.manager)
+        membership.module_permissions = ["inventory.view"]
+        membership.save(update_fields=["module_permissions"])
+
+        self.authenticate(self.manager)
+        response = self.client.get("/api/auth/notifications/")
+
+        self.assertEqual(response.status_code, 200)
+        notifications = response.json()["notifications"]
+        self.assertEqual(len(notifications), 1)
+        self.assertEqual(notifications[0]["category"], "low_stock")
+
+        post_response = self.client.post(
+            "/api/auth/notifications/",
+            data={"ids": [BusinessNotification.objects.get(dedup_key="compliance-alert").pk]},
+            content_type="application/json",
+        )
+        self.assertEqual(post_response.status_code, 200)
+        compliance_alert = BusinessNotification.objects.get(dedup_key="compliance-alert")
+        self.assertFalse(compliance_alert.is_read)
+
+    def test_manager_without_inventory_permission_sees_no_company_alerts(self):
+        BusinessNotification.objects.create(company=self.company, dedup_key="stock-alert-no-grant", category="low_stock", title="Low stock", message="Stock alert")
+        self.authenticate(self.manager)
+        response = self.client.get("/api/auth/notifications/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["notifications"], [])
+
+    def test_employee_cannot_read_or_mark_company_notifications(self):
+        notification = BusinessNotification.objects.create(company=self.company, dedup_key="employee-alert", category="compliance", title="Expiry", message="Test")
+        self.authenticate(self.employee_user)
+
+        get_response = self.client.get("/api/auth/notifications/")
+        post_response = self.client.post("/api/auth/notifications/", data={"ids":[notification.pk]}, content_type="application/json")
+
+        self.assertEqual(get_response.status_code, 403)
+        self.assertEqual(post_response.status_code, 403)
+        notification.refresh_from_db()
+        self.assertFalse(notification.is_read)
+
+    def test_owner_can_read_company_notifications(self):
+        BusinessNotification.objects.create(company=self.company, dedup_key="owner-alert", category="compliance", title="Document expiry", message="Company alert")
+        self.authenticate(self.owner)
+        response = self.client.get("/api/auth/notifications/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["notifications"]), 1)

@@ -108,7 +108,7 @@ interface MonthlyAnalyticsData {
 interface DashboardData {
   employees: { total: number; active: number }
   attendance: { present_today: number; absent_today: number }
-  payroll: { total_records: number; pending: number; paid: number }
+  payroll: { total_records: number; pending: number; paid: number; current_month_records?: number; current_month_pending?: number; current_month_paid?: number }
   compliance: { valid: number; expiring_soon: number; expired: number }
 }
 
@@ -179,9 +179,20 @@ const initialEmployeeForm = {
   status: 'Active',
 }
 
+const getBusinessDateString = () => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
 const initialAttendanceForm = {
   employee_id: '',
-  date: new Date().toISOString().slice(0, 10),
+  date: getBusinessDateString(),
   check_in: '',
   check_out: '',
   status: 'Present',
@@ -263,6 +274,7 @@ function App() {
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [canAccessTeamManagement, setCanAccessTeamManagement] = useState(false)
   const [enabledModules, setEnabledModules] = useState<string[]>(['workforce'])
+  const [modulePermissions, setModulePermissions] = useState<string[]>([])
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -348,14 +360,19 @@ function App() {
       const role = identity.role as 'Owner' | 'Manager' | 'Employee'
       setUserRole(role)
       setCurrentUser(identity)
+      setModulePermissions(identity.module_permissions || [])
+      setEnabledModules(identity.enabled_modules || ['workforce'])
       setCanAccessTeamManagement(role === 'Owner')
-      if (role !== 'Employee') {
+      // Only Owners can read business settings. Managers already receive
+      // enabled_modules from /api/me/ and must not call this restricted route.
+      if (role === 'Owner') {
         try {
           const businessResponse = await apiFetch(`${API}/auth/business-settings/`)
           const businessData = await readResponse(businessResponse)
           if (businessResponse.ok) setEnabledModules(businessData.company?.enabled_modules || ['workforce'])
+          else console.warn('Business settings could not be loaded:', businessData.detail || businessResponse.status)
         } catch (businessError) {
-          console.error('Business settings could not be loaded:', businessError)
+          console.warn('Business settings could not be loaded:', businessError)
         }
       }
 
@@ -434,9 +451,9 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (userRole === 'Employee' && page !== 'Employee Portal') setPage('Employee Portal')
+    if (userRole === 'Employee' && page !== 'Employee Portal' && !(page === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) && !(page === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))) setPage('Employee Portal')
     if (userRole && userRole !== 'Employee' && page === 'Employee Portal') setPage('Dashboard')
-  }, [userRole, page])
+  }, [userRole, page, enabledModules, modulePermissions])
 
   async function runRiskDetection() {
     setRiskLoading(true)
@@ -510,6 +527,34 @@ function App() {
       console.warn('Unable to save notification read status:', error)
     }
   }, [readNotificationIds])
+
+  useEffect(() => {
+    if (page !== 'Notification History') return
+    let cancelled = false
+    void (async () => {
+      try {
+        const response = await apiFetch(`${API}/auth/notifications/`)
+        const data = await readResponse(response)
+        if (!response.ok || cancelled) return
+        const serverItems: NotificationItem[] = (data.notifications || []).map((item: any) => ({
+          id: `server-${item.id}`,
+          title: item.title,
+          message: item.message,
+          page: item.category === 'low_stock' ? 'Inventory' : 'Compliance',
+          level: item.severity === 'danger' ? 'danger' : 'warning',
+          savedAt: item.created_at,
+        }))
+        setNotificationHistory(current => {
+          const merged = new Map(current.map(item => [item.id, item]))
+          serverItems.forEach(item => merged.set(item.id, item))
+          return Array.from(merged.values())
+        })
+      } catch (error) {
+        console.warn('Unable to load server notifications:', error)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [page])
 
   // EMPLOYEE FUNCTIONS
 
@@ -818,7 +863,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
   try {
     const response = await apiFetch(`${API}/leaves/delete/${leave.id}/`, {
-      method: 'DELETE',
+      method: 'POST',
     })
 
     const result = await readResponse(response)
@@ -1272,7 +1317,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     )
   )
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = getBusinessDateString()
   const todayAttendance = attendance.filter(record => record.date === today)
 
   const todayPresent = todayAttendance.filter(
@@ -1338,11 +1383,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
   // Use local calendar dates for notification expiry checks.
   // Comparing YYYY-MM-DD strings avoids timezone shifts from parsing date-only values.
-  const notificationToday = [
-    new Date().getFullYear(),
-    String(new Date().getMonth() + 1).padStart(2, '0'),
-    String(new Date().getDate()).padStart(2, '0'),
-  ].join('-')
+  const notificationToday = getBusinessDateString()
 
   function getDocumentExpiryStatus(document: ComplianceDocument): 'Expired' | 'Expiring Soon' | null {
     if (!document.expiry_date) return null
@@ -1470,6 +1511,8 @@ async function handleLeaveDelete(leave: LeaveRequest) {
   })
 
   function markAllHistoryRead() {
+    const serverIds = notificationHistory.filter(item => item.id.startsWith('server-')).map(item => Number(item.id.slice(7)))
+    if (serverIds.length) void apiFetch(`${API}/auth/notifications/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: serverIds }) })
     setReadNotificationIds(current => [
       ...new Set([...current, ...notificationHistory.map(item => item.id)])
     ])
@@ -1616,8 +1659,8 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
             <nav className="space-y-1">
               {navigation.filter(item => {
-                if (userRole === 'Employee') return item.name === 'Employee Portal'
-                if (userRole === 'Manager') return ['Dashboard', 'Employees', 'Attendance', 'Leave', 'Reports', 'Inventory', 'Sales & Billing'].includes(item.name)
+                if (userRole === 'Employee') return ['Employee Portal', 'AI Workforce Assistant'].includes(item.name) || (item.name === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) || (item.name === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))
+                if (userRole === 'Manager') return ['Dashboard', 'HR Analytics', 'Employees', 'Attendance', 'Leave', 'Reports', 'AI Workforce Assistant'].includes(item.name) || (item.name === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) || (item.name === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))
                 if (userRole === 'Owner') return item.name !== 'Employee Portal'
                 return false
               }).map(item => {
@@ -1859,28 +1902,32 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                     <CalendarCheck size={17} /> Mark Attendance
                   </button>
 
-                  <button
-                    onClick={() => {
-                      setPage('Payroll')
-                      setEditingPayroll(null)
-                      setPayrollForm(initialPayrollForm)
-                      setShowPayrollModal(true)
-                    }}
-                    className={secondaryButton}
-                  >
-                    <Wallet size={17} /> Create Payroll
-                  </button>
+                  {userRole === 'Owner' && (
+                    <button
+                      onClick={() => {
+                        setPage('Payroll')
+                        setEditingPayroll(null)
+                        setPayrollForm(initialPayrollForm)
+                        setShowPayrollModal(true)
+                      }}
+                      className={secondaryButton}
+                    >
+                      <Wallet size={17} /> Create Payroll
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() => {
-                      setPage('Compliance')
-                      setComplianceForm(initialComplianceForm)
-                      setShowComplianceModal(true)
-                    }}
-                    className={secondaryButton}
-                  >
-                    <Upload size={17} /> Upload Document
-                  </button>
+                  {userRole === 'Owner' && (
+                    <button
+                      onClick={() => {
+                        setPage('Compliance')
+                        setComplianceForm(initialComplianceForm)
+                        setShowComplianceModal(true)
+                      }}
+                      className={secondaryButton}
+                    >
+                      <Upload size={17} /> Upload Document
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -1902,16 +1949,16 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
                   <SummaryCard
                     title="Monthly Payroll"
-                    value={money(monthlyExpenditure)}
-                    subtitle={`${monthlyPayroll.length} payroll records this month`}
+                    value={userRole === 'Manager' ? (dashboard?.payroll.current_month_records ?? 0) : money(monthlyExpenditure)}
+                    subtitle={userRole === 'Manager' ? 'Payroll records this month' : `${monthlyPayroll.length} payroll records this month`}
                     icon={Wallet}
                     color="bg-purple-100 text-purple-700"
                   />
 
                   <SummaryCard
                     title="Pending Payroll"
-                    value={pendingPayroll.length}
-                    subtitle={`${money(pendingAmount)} awaiting payment`}
+                    value={userRole === 'Manager' ? (dashboard?.payroll.current_month_pending ?? 0) : pendingPayroll.length}
+                    subtitle={userRole === 'Manager' ? 'Pending payroll records this month' : `${money(pendingAmount)} awaiting payment`}
                     icon={Clock}
                     color="bg-orange-100 text-orange-700"
                   />
@@ -1993,14 +2040,29 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         </p>
                       </div>
 
-                      <button
-                        onClick={() => setPage('Payroll')}
-                        className="text-sm font-semibold text-blue-600 hover:underline"
-                      >
-                        View all
-                      </button>
+                      {userRole === 'Owner' && (
+                        <button
+                          onClick={() => setPage('Payroll')}
+                          className="text-sm font-semibold text-blue-600 hover:underline"
+                        >
+                          View all
+                        </button>
+                      )}
                     </div>
 
+                    {userRole === 'Manager' ? (
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="rounded-lg bg-green-50 p-4">
+                          <p className="text-sm text-green-700">Paid records</p>
+                          <p className="mt-1 text-2xl font-bold text-green-800">{dashboard?.payroll.paid ?? 0}</p>
+                        </div>
+                        <div className="rounded-lg bg-orange-50 p-4">
+                          <p className="text-sm text-orange-700">Pending records</p>
+                          <p className="mt-1 text-2xl font-bold text-orange-800">{dashboard?.payroll.pending ?? 0}</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
                     <p className="text-sm text-gray-500">Total payroll amount</p>
                     <h3 className="mb-6 mt-1 text-3xl font-bold">
                       {money(payrollTotal)}
@@ -2041,8 +2103,10 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         </div>
                       </div>
                     </div>
+                      </>
+                    )}
 
-                    {payroll.length === 0 && (
+                    {userRole === 'Owner' && payroll.length === 0 && (
                       <p className="mt-4 text-xs text-gray-400">
                         No payroll records available yet.
                       </p>
@@ -2059,12 +2123,14 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       </p>
                     </div>
 
-                    <button
-                      onClick={() => setPage('Compliance')}
-                      className="text-sm font-semibold text-blue-600 hover:underline"
-                    >
-                      Manage documents →
-                    </button>
+                    {userRole === 'Owner' && (
+                      <button
+                        onClick={() => setPage('Compliance')}
+                        className="text-sm font-semibold text-blue-600 hover:underline"
+                      >
+                        Manage documents →
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -2074,7 +2140,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Valid Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-green-800">
-                        {documents.filter(d => d.status === 'Valid').length}
+                        {userRole === 'Manager' ? (dashboard?.compliance.valid ?? 0) : documents.filter(d => d.status === 'Valid').length}
                       </p>
                     </div>
 
@@ -2084,7 +2150,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expiring Soon</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-orange-800">
-                        {documents.filter(d => d.status === 'Expiring Soon').length}
+                        {userRole === 'Manager' ? (dashboard?.compliance.expiring_soon ?? 0) : documents.filter(d => d.status === 'Expiring Soon').length}
                       </p>
                     </div>
 
@@ -2094,7 +2160,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expired Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-red-800">
-                        {documents.filter(d => d.status === 'Expired').length}
+                        {userRole === 'Manager' ? (dashboard?.compliance.expired ?? 0) : documents.filter(d => d.status === 'Expired').length}
                       </p>
                     </div>
                   </div>
@@ -2511,7 +2577,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                           <th className="p-3">Employee ID</th>
                           <th className="p-3">Department</th>
                           <th className="p-3">Designation</th>
-                          <th className="p-3">Salary</th>
+                          {userRole === 'Owner' && <th className="p-3">Salary</th>}
                           <th className="p-3">Status</th>
                           <th className="p-3">Actions</th>
                         </tr>
@@ -2527,7 +2593,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                             <td className="p-3">{employee.employee_id}</td>
                             <td className="p-3">{employee.department}</td>
                             <td className="p-3">{employee.designation}</td>
-                            <td className="p-3">{money(employee.monthly_salary)}</td>
+                            {userRole === 'Owner' && <td className="p-3">{money(employee.monthly_salary)}</td>}
                             <td className="p-3"><Status value={employee.status} /></td>
                             <td className="p-3">
                               <div className="flex items-center gap-2">
@@ -2538,13 +2604,15 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                                 >
                                   <Pencil size={17} />
                                 </button>
-                                <button
-                                  onClick={() => handleDeleteEmployee(employee)}
-                                  title="Delete employee"
-                                  className="rounded-lg p-2 text-red-600 hover:bg-red-50"
-                                >
-                                  <Trash2 size={17} />
-                                </button>
+                                {userRole === 'Owner' && (
+                                  <button
+                                    onClick={() => handleDeleteEmployee(employee)}
+                                    title="Delete employee"
+                                    className="rounded-lg p-2 text-red-600 hover:bg-red-50"
+                                  >
+                                    <Trash2 size={17} />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -3531,7 +3599,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
           </div>
             {page === 'Workflow Builder' && <WorkflowBuilder />}
             {page === 'Team Management' && canAccessTeamManagement && <TeamManagement />}
-            {(['Inventory', 'Sales & Billing', 'Business Settings'] as Page[]).includes(page) && (page === 'Business Settings' || (page === 'Inventory' && enabledModules.includes('inventory')) || (page === 'Sales & Billing' && enabledModules.includes('sales'))) && userRole !== 'Employee' && <BusinessWorkspace page={page as 'Inventory' | 'Sales & Billing' | 'Business Settings'} role={userRole} onModulesChange={(modules) => {
+            {(['Inventory', 'Sales & Billing', 'Business Settings'] as Page[]).includes(page) && (page === 'Business Settings' ? userRole === 'Owner' : (page === 'Inventory' && enabledModules.includes('inventory') && (userRole === 'Owner' || modulePermissions.includes('inventory.view'))) || (page === 'Sales & Billing' && enabledModules.includes('sales') && (userRole === 'Owner' || modulePermissions.includes('sales.view')))) && <BusinessWorkspace page={page as 'Inventory' | 'Sales & Billing' | 'Business Settings'} role={userRole} permissions={modulePermissions} onModulesChange={(modules) => {
               setEnabledModules(modules)
               if (page === 'Inventory' && !modules.includes('inventory')) setPage('Dashboard')
               if (page === 'Sales & Billing' && !modules.includes('sales')) setPage('Dashboard')
@@ -3722,19 +3790,21 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                   onChange={e => setEmployeeForm({ ...employeeForm, joining_date: e.target.value })}
                 />
               </div>
-              <div>
-                <label className="mb-1.5 block text-sm font-medium">Monthly Salary (₹)</label>
-                <input
-                  required
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className={inputStyle}
-                  placeholder="Enter monthly salary"
-                  value={employeeForm.monthly_salary}
-                  onChange={e => setEmployeeForm({ ...employeeForm, monthly_salary: e.target.value })}
-                />
-              </div>
+              {userRole === 'Owner' && (
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium">Monthly Salary (₹)</label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className={inputStyle}
+                    placeholder="Enter monthly salary"
+                    value={employeeForm.monthly_salary}
+                    onChange={e => setEmployeeForm({ ...employeeForm, monthly_salary: e.target.value })}
+                  />
+                </div>
+              )}
               <div>
                 <label className="mb-1.5 block text-sm font-medium">Employment Status</label>
                 <select
