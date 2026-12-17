@@ -82,6 +82,7 @@ class CompanyMembership(models.Model):
     )
 
     is_active = models.BooleanField(default=True)
+    module_permissions = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -95,3 +96,20 @@ class CompanyMembership(models.Model):
 
     def __str__(self):
         return f"{self.user} - {self.company} - {self.role}"
+
+
+class AuditLog(models.Model):
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="audit_logs")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="workguard_audit_events")
+    action = models.CharField(max_length=80)
+    entity_type = models.CharField(max_length=80)
+    entity_id = models.CharField(max_length=80, blank=True, default="")
+    details = models.JSONField(default=dict, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.action} - {self.entity_type} {self.entity_id}"
