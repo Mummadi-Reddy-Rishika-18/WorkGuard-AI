@@ -122,7 +122,7 @@ const stepCatalog: Record<StepKind, Omit<WorkflowData, 'status'>> = {
   review: {
     kind: 'review',
     title: 'Manual Review',
-    description: 'Route high-risk findings for human verification',
+    description: 'Identify high-risk findings that need a person to review them',
   },
   report: {
     kind: 'report',
@@ -357,7 +357,14 @@ function readSavedWorkflow(): {
 }
 
 async function fetchJson(url: string): Promise<ApiResult> {
-  const response = await fetch(url)
+  const token = sessionStorage.getItem('workguard_token')
+  const headers = new Headers()
+
+  if (token) {
+    headers.set('Authorization', `Token ${token}`)
+  }
+
+  const response = await fetch(url, { headers })
 
   const data = await response.json().catch(() => ({}))
 
@@ -540,13 +547,21 @@ async function executeStep(
       }
 
       return {
-        result: `${context.highRiskCount} high-risk findings routed for human review`,
+        result: `${context.highRiskCount} high-risk findings identified. Open Record-Risk Detection to review them.`,
       }
     }
 
     case 'report': {
+      const token = sessionStorage.getItem('workguard_token')
+      const headers = new Headers()
+
+      if (token) {
+        headers.set('Authorization', `Token ${token}`)
+      }
+
       const response = await fetch(
-        `${API}/reports/workforce/excel/`
+        `${API}/reports/workforce/excel/`,
+        { headers }
       )
 
       if (!response.ok) {
