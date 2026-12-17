@@ -1,7 +1,7 @@
 import json
 import os
 from unittest.mock import MagicMock
-from unittest import TestCase
+from django.test import SimpleTestCase as TestCase
 from unittest.mock import patch
 
 from dashboard.ai_provider import generate_answer
