@@ -262,7 +262,8 @@ def payroll_delete(request, payroll_id):
 def payroll_salary_slip(request, payroll_id):
     payroll = get_object_or_404(
         Payroll.objects.select_related('employee'),
-        id=payroll_id
+        id=payroll_id,
+        **({'employee': request.employee} if request.company_role == 'Employee' else {})
     )
 
     response = HttpResponse(content_type='application/pdf')
