@@ -1616,8 +1616,8 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
             <nav className="space-y-1">
               {navigation.filter(item => {
-                if (userRole === 'Employee') return item.name === 'Employee Portal'
-                if (userRole === 'Manager') return ['Dashboard', 'HR Analytics', 'Employees', 'Attendance', 'Leave', 'Reports'].includes(item.name)
+                if (userRole === 'Employee') return ['Employee Portal', 'AI Workforce Assistant'].includes(item.name)
+                if (userRole === 'Manager') return ['Dashboard', 'HR Analytics', 'Employees', 'Attendance', 'Leave', 'Reports', 'AI Workforce Assistant'].includes(item.name)
                 if (userRole === 'Owner') return item.name !== 'Employee Portal'
                 return false
               }).map(item => {
