@@ -16,6 +16,8 @@ from attendance.models import Attendance
 from payroll.models import Payroll
 from compliance.models import ComplianceDocument
 
+from .ai_provider import generate_answer
+
 
 # ==========================================================
 # CONFIGURATION
@@ -2080,11 +2082,41 @@ def assistant_ask(request):
                 ),
             }, status=400)
 
-        answer = answer_question(question, role=getattr(request, "company_role", None))
+        role = getattr(request, "company_role", None)
+        answer = answer_question(question, role=role)
+        ai_mode = "rules"
+
+        # Employee access remains on the existing self-scoped deterministic
+        # assistant. Managers are never allowed to send restricted questions
+        # or answers to an external AI provider.
+        restricted_manager_answer = (
+            role == "Manager"
+            and (
+                "does not have access" in answer.lower()
+                or "please contact the business owner" in answer.lower()
+            )
+        )
+        if role in ("Owner", "Manager") and not restricted_manager_answer:
+            try:
+                generated = generate_answer(
+                    question=question,
+                    factual_context=answer,
+                    role=role,
+                    company_name=getattr(
+                        getattr(request, "company", None), "name", "WorkGuard workspace"
+                    ),
+                )
+                if generated:
+                    answer = generated
+                    ai_mode = "generative"
+            except Exception:
+                # Keep the deterministic assistant available if AI fails.
+                pass
 
         return JsonResponse({
             "success": True,
             "answer": answer,
+            "ai_mode": ai_mode,
         })
 
     except Exception:
