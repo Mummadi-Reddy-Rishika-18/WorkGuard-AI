@@ -116,9 +116,6 @@ class RequireApiTokenMiddleware:
         if path in ("/api/dashboard/stats/", "/api/dashboard/analytics/"):
             return method == "GET"
 
-        if path == "/api/dashboard/assistant/ask/":
-            return method == "POST"
-
         if path.startswith("/api/reports/"):
             allowed_report = any(
                 f"/{name}/" in path
