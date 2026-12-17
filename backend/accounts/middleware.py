@@ -11,6 +11,8 @@ from .tenant import (
     reset_current_company_id,
     set_current_employee_id,
     reset_current_employee_id,
+    set_current_manager_id,
+    reset_current_manager_id,
 )
 
 
@@ -82,6 +84,8 @@ class RequireApiTokenMiddleware:
 
         if path.startswith("/api/payroll/salary-slip/"):
             return method == "GET"
+        if path == "/api/dashboard/assistant/ask/":
+            return method == "POST"
 
         return False
 
@@ -91,7 +95,11 @@ class RequireApiTokenMiddleware:
             return method == "GET"
 
         if path == "/api/employees/":
-            return method == "GET"
+            return method in ("GET", "POST")
+        if path.startswith("/api/employees/update/"):
+            return method in ("PUT", "PATCH", "POST")
+        if path.startswith("/api/employees/delete/"):
+            return method == "DELETE"
 
         if path == "/api/attendance/":
             return method == "GET"
@@ -115,6 +123,8 @@ class RequireApiTokenMiddleware:
 
         if path in ("/api/dashboard/stats/", "/api/dashboard/analytics/"):
             return method == "GET"
+        if path == "/api/dashboard/assistant/ask/":
+            return method == "POST"
 
         if path.startswith("/api/reports/"):
             allowed_report = any(
@@ -226,6 +236,7 @@ class RequireApiTokenMiddleware:
 
         company_token = set_current_company_id(company.pk)
         employee_token = None
+        manager_token = set_current_manager_id(user.pk) if role == self.MANAGER else None
         try:
             if role == self.EMPLOYEE:
                 employee = Employee.objects.filter(
@@ -261,4 +272,6 @@ class RequireApiTokenMiddleware:
         finally:
             if employee_token is not None:
                 reset_current_employee_id(employee_token)
+            if manager_token is not None:
+                reset_current_manager_id(manager_token)
             reset_current_company_id(company_token)
