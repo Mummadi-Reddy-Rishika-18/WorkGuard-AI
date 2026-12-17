@@ -886,7 +886,6 @@ def refund_requests(request):
             if reserved_amount + amount > sale.total:
                 return JsonResponse({"detail": "Requested refunds exceed the remaining invoice balance."}, status=409)
             normalized = []
-            item_value = Decimal("0")
             for line in lines:
                 sale_item = SaleItem.objects.select_for_update().filter(pk=line.get("sale_item_id"), sale=sale).first()
                 if not sale_item:
@@ -901,10 +900,7 @@ def refund_requests(request):
                             prior_qty += Decimal(str(prior_line.get("quantity", "0")))
                 if prior_qty + qty > sale_item.quantity:
                     return JsonResponse({"detail": f"Returned quantity exceeds sold quantity for {sale_item.product_name}."}, status=409)
-                item_value += qty * sale_item.unit_price
                 normalized.append({"sale_item_id": sale_item.pk, "product_id": sale_item.product_id, "quantity": str(qty), "product_name": sale_item.product_name})
-            if amount > item_value:
-                return JsonResponse({"detail": "Refund amount cannot exceed the value of the selected returned items."}, status=400)
             refund = RefundRequest.objects.create(company=request.company, sale=sale, requested_by=request.user, amount=amount, reason=reason, items=normalized)
             audit_event(request, "SALES_REFUND_REQUESTED", "RefundRequest", refund.pk, {"invoice_number": sale.invoice_number, "amount": str(amount), "items": normalized})
         return JsonResponse({"message": "Refund request submitted for Owner approval.", "refund": refund_request_data(refund)}, status=201)
