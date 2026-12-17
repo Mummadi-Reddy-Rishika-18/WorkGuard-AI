@@ -14,6 +14,8 @@ def attendance_list(request):
     ).all().order_by('-date', '-id')
     if request.company_role == 'Manager':
         records = records.filter(employee__manager=request.user)
+    elif request.company_role == 'Employee':
+        records = records.filter(employee=request.employee)
 
     data = []
 
