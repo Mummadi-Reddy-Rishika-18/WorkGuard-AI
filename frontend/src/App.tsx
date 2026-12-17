@@ -352,13 +352,16 @@ function App() {
       setModulePermissions(identity.module_permissions || [])
       setEnabledModules(identity.enabled_modules || ['workforce'])
       setCanAccessTeamManagement(role === 'Owner')
-      if (role !== 'Employee') {
+      // Only Owners can read business settings. Managers already receive
+      // enabled_modules from /api/me/ and must not call this restricted route.
+      if (role === 'Owner') {
         try {
           const businessResponse = await apiFetch(`${API}/auth/business-settings/`)
           const businessData = await readResponse(businessResponse)
           if (businessResponse.ok) setEnabledModules(businessData.company?.enabled_modules || ['workforce'])
+          else console.warn('Business settings could not be loaded:', businessData.detail || businessResponse.status)
         } catch (businessError) {
-          console.error('Business settings could not be loaded:', businessError)
+          console.warn('Business settings could not be loaded:', businessError)
         }
       }
 
