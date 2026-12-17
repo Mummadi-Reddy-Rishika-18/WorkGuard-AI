@@ -117,7 +117,7 @@ const stepCatalog: Record<StepKind, Omit<WorkflowData, 'status'>> = {
   report: {
     kind: 'report',
     title: 'Report Generation',
-    description: 'Generate and download the complete workforce report',
+    description: 'Save the workflow summary and open detailed reports from Reports',
   },
 }
 
@@ -595,7 +595,9 @@ export default function WorkflowBuilder() {
         ...node,
         data: {
           ...node.data,
-          status: 'Completed',
+          status: (resultById.get(node.id) ?? '').startsWith('Skipped:')
+            ? 'Skipped'
+            : 'Completed',
           result: resultById.get(node.id) ?? 'Completed on the server',
         },
       })))
