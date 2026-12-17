@@ -7,7 +7,7 @@ MODULE_PERMISSION_LABELS = {
     "sales.create_invoice": "Create customer invoices",
     "sales.view_analytics": "View revenue and sales analytics",
     "sales.override_price": "Override product selling prices on invoices",
-    "sales.refund": "Process full invoice refunds",
+    "sales.refund": "Request and review invoice refunds",
 }
 
 
