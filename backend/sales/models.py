@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from accounts.models import Company
 from inventory.models import Product
@@ -33,8 +34,8 @@ class RefundRequest(models.Model):
 
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="refund_requests")
     sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name="refund_requests")
-    requested_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, related_name="requested_refunds")
-    reviewed_by = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_refunds")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="requested_refunds")
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="reviewed_refunds")
     amount = models.DecimalField(max_digits=14, decimal_places=2)
     reason = models.TextField(max_length=500)
     items = models.JSONField(default=list, blank=True)
