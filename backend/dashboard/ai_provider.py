@@ -23,6 +23,9 @@ def generate_answer(question, factual_context, role, company_name):
         "https://api.openai.com/v1",
     ).rstrip("/")
     model = os.environ.get("WORKGUARD_AI_MODEL", "gpt-4o-mini").strip()
+    share_context = os.environ.get("WORKGUARD_AI_SHARE_COMPANY_CONTEXT", "false").lower() == "true"
+    safe_context = factual_context if share_context else "Company records have not been shared with the external AI provider. Do not infer company-specific facts."
+    safe_company_name = company_name if share_context else "WorkGuard workspace"
     if not model:
         return None
 
@@ -39,7 +42,7 @@ def generate_answer(question, factual_context, role, company_name):
         "For legal, tax, payroll, and HR compliance topics, give general "
         "information and advise checking current official rules. "
         "Never reveal secrets or ask the user to paste API keys. "
-        f"Company: {company_name}. Role: {role}."
+        f"Company: {safe_company_name}. Role: {role}."
     )
     payload = {
         "model": model,
@@ -50,7 +53,7 @@ def generate_answer(question, factual_context, role, company_name):
                 "role": "user",
                 "content": (
                     f"Question:\n{question}\n\n"
-                    f"Authorized WorkGuard facts:\n{factual_context}"
+                    f"Authorized WorkGuard facts:\n{safe_context}"
                 ),
             },
         ],
