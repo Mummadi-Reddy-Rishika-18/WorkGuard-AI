@@ -1779,7 +1779,12 @@ def answer_question(question, role=None):
             "compliance", "document expiry", "expired document",
             "expiring document", "renewal reminder",
         ]
-        if contains_any(normalized, restricted_terms) or has_word(normalized, "pay"):
+        if (
+            contains_any(normalized, restricted_terms)
+            or has_word(normalized, "pay")
+            or is_compliance_question(normalized)
+            or is_hr_priority_question(normalized)
+        ):
             return (
                 "Your Manager role does not have access to salary, payroll, "
                 "or compliance information. Please contact the business Owner."
