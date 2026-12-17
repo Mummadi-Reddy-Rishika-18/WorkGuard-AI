@@ -17,6 +17,11 @@ type Member = {
 
 type TeamRole = 'Owner' | 'Manager' | 'Employee'
 
+type AssignmentData = {
+  managers: { id: number; name: string; email: string }[]
+  employees: { id: number; employee_id: string; name: string; manager_id: number | null }[]
+}
+
 type TeamResponse = {
   current_role: TeamRole
   members: Member[]
@@ -31,6 +36,8 @@ export default function TeamManagement() {
   const [message, setMessage] = useState('')
   const [temporaryPassword, setTemporaryPassword] = useState('')
   const [copyMessage, setCopyMessage] = useState('')
+  const [assignmentData, setAssignmentData] = useState<AssignmentData>({ managers: [], employees: [] })
+  const [assignmentError, setAssignmentError] = useState('')
 
   const [form, setForm] = useState({
     name: '',
@@ -95,6 +102,41 @@ export default function TeamManagement() {
   useEffect(() => {
     void load()
   }, [load])
+
+
+  const loadAssignments = useCallback(async () => {
+    const token = sessionStorage.getItem('workguard_token') || ''
+    const response = await fetch('/api/auth/team/assignments/', {
+      headers: { Authorization: `Token ${token}` },
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.detail || 'Unable to load assignments.')
+    setAssignmentData(data)
+  }, [])
+
+  useEffect(() => {
+    if (currentRole === 'Owner') {
+      void loadAssignments().catch(error => setAssignmentError(error instanceof Error ? error.message : 'Unable to load assignments.'))
+    }
+  }, [currentRole, loadAssignments])
+
+  async function assignManager(employeeId: number, managerId: string) {
+    const token = sessionStorage.getItem('workguard_token') || ''
+    setAssignmentError('')
+    try {
+      const response = await fetch('/api/auth/team/assignments/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Token ${token}` },
+        body: JSON.stringify({ employee_id: employeeId, manager_id: managerId || null }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.detail || 'Unable to assign employee.')
+      await loadAssignments()
+      setMessage(data.message || 'Assignment updated.')
+    } catch (error) {
+      setAssignmentError(error instanceof Error ? error.message : 'Unable to assign employee.')
+    }
+  }
 
   const isOwner = currentRole === 'Owner'
   const isManager = currentRole === 'Manager'
@@ -321,6 +363,40 @@ export default function TeamManagement() {
             </button>
           </div>
         </form>
+      )}
+
+
+      {isOwner && (
+        <section className="overflow-hidden rounded-xl border bg-white">
+          <div className="border-b p-4">
+            <h3 className="font-semibold">Manager assignments</h3>
+            <p className="mt-1 text-sm text-gray-500">Assign each employee to a manager. Managers will only see employees assigned to them.</p>
+          </div>
+          {assignmentError && <p className="m-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{assignmentError}</p>}
+          {assignmentData.employees.length === 0 ? (
+            <p className="p-4 text-sm text-gray-500">No employee records available to assign.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-gray-50 text-gray-500"><tr><th className="p-3">Employee</th><th className="p-3">Employee ID</th><th className="p-3">Assigned manager</th></tr></thead>
+                <tbody>
+                  {assignmentData.employees.map(employee => (
+                    <tr key={employee.id} className="border-t">
+                      <td className="p-3 font-medium">{employee.name}</td>
+                      <td className="p-3">{employee.employee_id}</td>
+                      <td className="p-3">
+                        <select className="w-full rounded-lg border p-2" value={employee.manager_id || ''} onChange={event => void assignManager(employee.id, event.target.value)}>
+                          <option value="">Unassigned</option>
+                          {assignmentData.managers.map(manager => <option key={manager.id} value={manager.id}>{manager.name} ({manager.email})</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       )}
 
       {/* Company accounts */}
