@@ -300,6 +300,19 @@ class RoleAccessTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertTrue(Employee._base_manager.filter(pk=self.assigned_employee.pk).exists())
 
+    def test_manager_can_delete_assigned_pending_leave_with_delete_method(self):
+        leave = LeaveRequest.objects.create(
+            employee=self.assigned_employee,
+            leave_type="Casual",
+            start_date=date(2026, 12, 10),
+            end_date=date(2026, 12, 10),
+            reason="Personal work",
+        )
+        self.authenticate(self.manager)
+        response = self.client.delete(f"/api/leaves/delete/{leave.pk}/")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertFalse(LeaveRequest.objects.filter(pk=leave.pk).exists())
+
     def test_manager_dashboard_exposes_only_assigned_payroll_and_compliance_counts(self):
         today = timezone.localdate()
         Payroll.objects.create(
