@@ -292,6 +292,12 @@ class RoleAccessTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_manager_cannot_delete_assigned_employee_records(self):
+        self.authenticate(self.manager)
+        response = self.client.delete(f"/api/employees/delete/{self.assigned_employee.pk}/")
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Employee._base_manager.filter(pk=self.assigned_employee.pk).exists())
+
 
     def test_owner_manager_and_employee_can_log_in_with_correct_roles(self):
         for user, expected_role in (
