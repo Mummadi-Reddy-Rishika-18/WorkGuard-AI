@@ -514,6 +514,34 @@ function App() {
     }
   }, [readNotificationIds])
 
+  useEffect(() => {
+    if (page !== 'Notification History') return
+    let cancelled = false
+    void (async () => {
+      try {
+        const response = await apiFetch(`${API}/auth/notifications/`)
+        const data = await readResponse(response)
+        if (!response.ok || cancelled) return
+        const serverItems: NotificationItem[] = (data.notifications || []).map((item: any) => ({
+          id: `server-${item.id}`,
+          title: item.title,
+          message: item.message,
+          page: item.category === 'low_stock' ? 'Inventory' : 'Compliance',
+          level: item.severity === 'danger' ? 'danger' : 'warning',
+          savedAt: item.created_at,
+        }))
+        setNotificationHistory(current => {
+          const merged = new Map(current.map(item => [item.id, item]))
+          serverItems.forEach(item => merged.set(item.id, item))
+          return Array.from(merged.values())
+        })
+      } catch (error) {
+        console.warn('Unable to load server notifications:', error)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [page])
+
   // EMPLOYEE FUNCTIONS
 
   async function handleEmployeeSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1473,6 +1501,8 @@ async function handleLeaveDelete(leave: LeaveRequest) {
   })
 
   function markAllHistoryRead() {
+    const serverIds = notificationHistory.filter(item => item.id.startsWith('server-')).map(item => Number(item.id.slice(7)))
+    if (serverIds.length) void apiFetch(`${API}/auth/notifications/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: serverIds }) })
     setReadNotificationIds(current => [
       ...new Set([...current, ...notificationHistory.map(item => item.id)])
     ])
