@@ -16,10 +16,17 @@ ALLOWED_STEPS = {"employees", "attendance", "payroll", "compliance", "risk", "co
 
 
 def ordered_nodes(definition):
+    if not isinstance(definition, dict):
+        raise ValueError("Workflow definition must be an object.")
     nodes = definition.get("nodes", [])
     edges = definition.get("edges", [])
-    if not isinstance(nodes, list) or not isinstance(edges, list) or len(nodes) > 50:
-        raise ValueError("Workflow must contain a valid list of no more than 50 steps.")
+    if (
+        not isinstance(nodes, list)
+        or not isinstance(edges, list)
+        or len(nodes) > 50
+        or len(edges) > 100
+    ):
+        raise ValueError("Workflow must contain no more than 50 steps and 100 connections.")
     node_map = {}
     for node in nodes:
         if not isinstance(node, dict) or not node.get("id") or not isinstance(node.get("data"), dict):
