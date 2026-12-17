@@ -13,6 +13,8 @@ from .models import ComplianceDocument
 
 def compliance_list(request):
     documents = ComplianceDocument.objects.select_related('employee').all()
+    if request.company_role == 'Employee':
+        documents = documents.filter(employee=request.employee)
 
     data = []
 
