@@ -113,3 +113,19 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.action} - {self.entity_type} {self.entity_id}"
+
+
+class BusinessNotification(models.Model):
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="notifications")
+    dedup_key = models.CharField(max_length=180)
+    category = models.CharField(max_length=40)
+    severity = models.CharField(max_length=12, default="warning")
+    title = models.CharField(max_length=180)
+    message = models.TextField()
+    is_read = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["company", "dedup_key"], name="unique_company_notification_key")]
