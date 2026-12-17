@@ -1960,6 +1960,22 @@ def answer_question(question, role=None):
     ]):
         return answer_employee_statistics(normalized)
 
+    # Role-specific help prevents suggesting features the Manager cannot use.
+    if role == "Manager":
+        return (
+            "HELLO! I'M WORKGUARD AI\n\n"
+            "As a Manager, I can help with your assigned employees, "
+            "attendance, leave and workforce operations.\n\n"
+            "TRY ASKING:\n"
+            "• Show my assigned employees.\n"
+            "• Show Rahul Sharma's employee profile.\n"
+            "• Show attendance for today.\n"
+            "• Which assigned employees were absent today?\n"
+            "• Show pending leave requests.\n\n"
+            "Salary, payroll, compliance documents, inventory and "
+            "sales information are restricted to the business Owner."
+        )
+
     # Default help response
     return (
         "HELLO! I'M WORKGUARD AI\n\n"
