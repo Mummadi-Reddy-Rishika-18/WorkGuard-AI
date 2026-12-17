@@ -82,8 +82,8 @@ def products(request):
             unit=data.get("unit", "piece"),
             quantity=Decimal(str(data.get("quantity", 0))),
             reorder_level=Decimal(str(data.get("reorder_level", 5))),
-            cost_price=Decimal(str(data.get("cost_price", 0))),
-            selling_price=Decimal(str(data.get("selling_price", 0))),
+            cost_price=Decimal(str(data.get("cost_price", 0))) if request.company_role == "Owner" else Decimal("0.00"),
+            selling_price=Decimal(str(data.get("selling_price", 0))) if request.company_role == "Owner" else Decimal("0.00"),
             expiry_date=expiry_date,
         )
         audit_event(request, "INVENTORY_PRODUCT_CREATED", "Product", product.pk, {"sku": product.sku, "name": product.name})
