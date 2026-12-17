@@ -38,3 +38,8 @@ frontend/dist/
 .DS_Store
 Thumbs.db
 backend/backups/
+# Local databases and database exports (never commit employee or company records)
+*.sqlite
+*.sqlite3
+*.sqlite3.*
+*.db
