@@ -293,6 +293,22 @@ class RoleAccessTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
 
+    def test_owner_manager_and_employee_can_log_in_with_correct_roles(self):
+        for user, expected_role in (
+            (self.owner, "Owner"),
+            (self.manager, "Manager"),
+            (self.employee_user, "Employee"),
+        ):
+            response = self.client.post(
+                "/api/auth/login/",
+                data={"email": user.email, "password": "Strong-Test-Password-2026!"},
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()["role"], expected_role)
+
+
+
 class PayrollAndInventoryHardeningTests(RoleAccessTests):
     def test_manager_cannot_read_or_mutate_payroll_endpoints(self):
         self.authenticate(self.manager)
