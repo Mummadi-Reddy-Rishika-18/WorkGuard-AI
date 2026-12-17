@@ -790,3 +790,42 @@ def sales(request):
             },
             status=400,
         )
+
+def sales_analytics(request):
+    if request.method != "GET":
+        return JsonResponse({"detail": "Method not allowed."}, status=405)
+
+    from datetime import timedelta
+    from django.utils import timezone
+
+    today = timezone.localdate()
+    month_start = today.replace(day=1)
+    records = Sale.objects.filter(company=request.company)
+    month_records = records.filter(created_at__date__gte=month_start, created_at__date__lte=today)
+
+    daily = []
+    for offset in range(6, -1, -1):
+        day = today - timedelta(days=offset)
+        day_sales = records.filter(created_at__date=day)
+        daily.append({
+            "date": day.isoformat(),
+            "total": str(sum((sale.total for sale in day_sales), Decimal("0.00"))),
+            "invoices": day_sales.count(),
+        })
+
+    product_totals = {}
+    for item in SaleItem.objects.filter(sale__company=request.company, sale__created_at__date__gte=month_start, sale__created_at__date__lte=today):
+        product_totals[item.product_name] = product_totals.get(item.product_name, Decimal("0.00")) + item.line_total
+
+    top_products = [
+        {"product_name": name, "sales": str(amount)}
+        for name, amount in sorted(product_totals.items(), key=lambda pair: pair[1], reverse=True)[:5]
+    ]
+
+    return JsonResponse({
+        "today_sales": str(records.filter(created_at__date=today).aggregate(total=__import__("django.db.models", fromlist=["Sum"]).Sum("total"))["total"] or Decimal("0.00")),
+        "month_sales": str(month_records.aggregate(total=__import__("django.db.models", fromlist=["Sum"]).Sum("total"))["total"] or Decimal("0.00")),
+        "month_invoice_count": month_records.count(),
+        "daily_sales": daily,
+        "top_products": top_products,
+    })
