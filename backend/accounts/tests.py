@@ -418,17 +418,43 @@ class BusinessNotificationTests(RoleAccessTests):
         call_command("generate_notifications")
         self.assertEqual(BusinessNotification.objects.filter(company=self.company, category="low_stock").count(), 1)
 
-    def test_manager_can_read_company_notifications(self):
-        BusinessNotification.objects.create(company=self.company, dedup_key="test-alert", category="low_stock", title="Low stock", message="Test")
+    def test_manager_sees_only_inventory_alerts_when_inventory_permission_is_granted(self):
+        BusinessNotification.objects.create(company=self.company, dedup_key="stock-alert", category="low_stock", title="Low stock", message="Stock alert")
+        BusinessNotification.objects.create(company=self.company, dedup_key="compliance-alert", category="compliance", title="Document expiry", message="Another employee document expires")
+        membership = CompanyMembership.objects.get(company=self.company, user=self.manager)
+        membership.module_permissions = ["inventory.view"]
+        membership.save(update_fields=["module_permissions"])
+
+        self.authenticate(self.manager)
+        response = self.client.get("/api/auth/notifications/")
+
+        self.assertEqual(response.status_code, 200)
+        notifications = response.json()["notifications"]
+        self.assertEqual(len(notifications), 1)
+        self.assertEqual(notifications[0]["category"], "low_stock")
+
+    def test_manager_without_inventory_permission_sees_no_company_alerts(self):
+        BusinessNotification.objects.create(company=self.company, dedup_key="stock-alert-no-grant", category="low_stock", title="Low stock", message="Stock alert")
         self.authenticate(self.manager)
         response = self.client.get("/api/auth/notifications/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.json()["notifications"]), 1)
+        self.assertEqual(response.json()["notifications"], [])
 
-    def test_employee_can_mark_company_notifications_read(self):
-        notification = BusinessNotification.objects.create(company=self.company, dedup_key="employee-alert", category="document_expiry", title="Expiry", message="Test")
+    def test_employee_cannot_read_or_mark_company_notifications(self):
+        notification = BusinessNotification.objects.create(company=self.company, dedup_key="employee-alert", category="compliance", title="Expiry", message="Test")
         self.authenticate(self.employee_user)
-        response = self.client.post("/api/auth/notifications/", data={"ids":[notification.pk]}, content_type="application/json")
-        self.assertEqual(response.status_code, 200)
+
+        get_response = self.client.get("/api/auth/notifications/")
+        post_response = self.client.post("/api/auth/notifications/", data={"ids":[notification.pk]}, content_type="application/json")
+
+        self.assertEqual(get_response.status_code, 403)
+        self.assertEqual(post_response.status_code, 403)
         notification.refresh_from_db()
-        self.assertTrue(notification.is_read)
+        self.assertFalse(notification.is_read)
+
+    def test_owner_can_read_company_notifications(self):
+        BusinessNotification.objects.create(company=self.company, dedup_key="owner-alert", category="compliance", title="Document expiry", message="Company alert")
+        self.authenticate(self.owner)
+        response = self.client.get("/api/auth/notifications/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["notifications"]), 1)
