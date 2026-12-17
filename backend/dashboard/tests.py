@@ -1,6 +1,6 @@
 import json
 import os
-from io import BytesIO
+from unittest.mock import MagicMock
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -15,11 +15,11 @@ class GenerativeAssistantProviderTests(TestCase):
 
     @patch("dashboard.ai_provider.urlopen")
     def test_provider_returns_model_response_and_uses_server_key(self, mock_open):
-        response = BytesIO(json.dumps({
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({
             "choices": [{"message": {"content": "Here is a useful answer."}}]
-        }).encode("utf-8"))
-        response.__enter__ = lambda: response
-        response.__exit__ = lambda *args: None
+        }).encode("utf-8")
         mock_open.return_value = response
         with patch.dict(os.environ, {
             "WORKGUARD_AI_API_KEY": "test-secret",
