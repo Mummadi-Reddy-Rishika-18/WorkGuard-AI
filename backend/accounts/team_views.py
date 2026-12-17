@@ -190,7 +190,17 @@ def set_member_module_permissions(request, membership_id):
         if module not in enabled:
             return JsonResponse({"detail": f"Enable the {module} module in Business Settings before assigning its permissions."}, status=400)
     previous = member.module_permissions or []
-    member.module_permissions = sorted(set(permissions))
+    granted = set(permissions)
+    # Operational permissions imply the minimum read capability needed by the UI.
+    if granted.intersection({"inventory.manage_products", "inventory.stock_update", "inventory.manage_suppliers"}):
+        granted.add("inventory.view")
+    if granted.intersection({"sales.create_invoice", "sales.view_analytics", "sales.refund", "sales.override_price"}):
+        granted.update({"sales.view", "inventory.view"})
+    if "sales.override_price" in granted:
+        granted.add("sales.create_invoice")
+    if "sales.refund" in granted:
+        granted.add("sales.view")
+    member.module_permissions = sorted(granted)
     member.save(update_fields=["module_permissions"])
     audit_event(request, "MODULE_PERMISSIONS_UPDATED", "CompanyMembership", member.pk, {
         "member_email": member.user.email,
@@ -199,3 +209,23 @@ def set_member_module_permissions(request, membership_id):
         "new_permissions": member.module_permissions,
     })
     return JsonResponse({"message": "Module permissions updated successfully.", "member_id": member.pk, "permissions": member.module_permissions})
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def audit_logs(request):
+    company, role = _company_role(request)
+    if company is None or role != CompanyMembership.ROLE_OWNER:
+        return JsonResponse({"detail": "Only the Owner can view audit logs."}, status=403)
+    from .models import AuditLog
+    rows = AuditLog.objects.filter(company=company).select_related("actor")[:200]
+    return JsonResponse({"logs": [{
+        "id": row.pk,
+        "action": row.action,
+        "entity_type": row.entity_type,
+        "entity_id": row.entity_id,
+        "details": row.details,
+        "actor": (row.actor.get_full_name() or row.actor.email) if row.actor else "Deleted user",
+        "created_at": row.created_at.isoformat(),
+        "ip_address": row.ip_address,
+    } for row in rows]})
