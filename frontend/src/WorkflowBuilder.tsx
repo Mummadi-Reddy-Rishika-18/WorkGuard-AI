@@ -75,16 +75,6 @@ type ApiResult = {
   [key: string]: unknown
 }
 
-type ExecutionContext = {
-  highRiskCount: number
-  shouldReview: boolean
-}
-
-type ExecutionOutcome = {
-  result: string
-  skipped?: boolean
-}
-
 const API = '/api'
 const STORAGE_KEY = 'workguard_visual_workflow_v1'
 
@@ -356,15 +346,22 @@ function readSavedWorkflow(): {
   }
 }
 
-async function fetchJson(url: string): Promise<ApiResult> {
+async function fetchJson(
+  url: string,
+  options: RequestInit = {}
+): Promise<ApiResult> {
   const token = sessionStorage.getItem('workguard_token')
-  const headers = new Headers()
+  const headers = new Headers(options.headers)
 
   if (token) {
     headers.set('Authorization', `Token ${token}`)
   }
 
-  const response = await fetch(url, { headers })
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  const response = await fetch(url, { ...options, headers })
 
   const data = await response.json().catch(() => ({}))
 
@@ -377,226 +374,6 @@ async function fetchJson(url: string): Promise<ApiResult> {
   }
 
   return data as ApiResult
-}
-
-function getRecordCount(data: ApiResult, key: string): number {
-  const records = data[key]
-
-  return Array.isArray(records) ? records.length : 0
-}
-
-function getExecutionOrder(
-  nodes: WorkflowNode[],
-  edges: Edge[]
-): WorkflowNode[] {
-  const nodeMap = new Map(nodes.map(node => [node.id, node]))
-
-  const incoming = new Map<string, number>()
-  const outgoing = new Map<string, string[]>()
-
-  nodes.forEach(node => {
-    incoming.set(node.id, 0)
-    outgoing.set(node.id, [])
-  })
-
-  edges.forEach(edge => {
-    if (
-      !nodeMap.has(edge.source) ||
-      !nodeMap.has(edge.target)
-    ) {
-      return
-    }
-
-    outgoing.get(edge.source)?.push(edge.target)
-
-    incoming.set(
-      edge.target,
-      (incoming.get(edge.target) ?? 0) + 1
-    )
-  })
-
-  const queue = nodes
-    .filter(node => incoming.get(node.id) === 0)
-    .map(node => node.id)
-
-  const result: WorkflowNode[] = []
-
-  while (queue.length > 0) {
-    const id = queue.shift()!
-    const node = nodeMap.get(id)
-
-    if (node) result.push(node)
-
-    for (const nextId of outgoing.get(id) ?? []) {
-      const remaining = (incoming.get(nextId) ?? 0) - 1
-
-      incoming.set(nextId, remaining)
-
-      if (remaining === 0) {
-        queue.push(nextId)
-      }
-    }
-  }
-
-  if (result.length !== nodes.length) {
-    throw new Error(
-      'Your workflow contains a connection loop. Remove the loop before running.'
-    )
-  }
-
-  return result
-}
-
-async function executeStep(
-  kind: StepKind,
-  context: ExecutionContext
-): Promise<ExecutionOutcome> {
-  switch (kind) {
-    case 'employees': {
-      const data = await fetchJson(`${API}/employees/`)
-      const count = getRecordCount(data, 'employees')
-
-      return {
-        result: `${count} employee records loaded`,
-      }
-    }
-
-    case 'attendance': {
-      const data = await fetchJson(`${API}/attendance/`)
-      const count = getRecordCount(data, 'attendance')
-
-      return {
-        result: `${count} attendance records loaded`,
-      }
-    }
-
-    case 'payroll': {
-      const data = await fetchJson(`${API}/payroll/`)
-
-      const records = Array.isArray(data.payroll)
-        ? (data.payroll as { status?: string }[])
-        : []
-
-      const pending = records.filter(
-        record => record.status === 'Pending'
-      ).length
-
-      const paid = records.filter(
-        record => record.status === 'Paid'
-      ).length
-
-      return {
-        result: `${records.length} records · ${pending} pending · ${paid} paid`,
-      }
-    }
-
-    case 'compliance': {
-      const data = await fetchJson(`${API}/compliance/`)
-
-      const documents = Array.isArray(data.documents)
-        ? (data.documents as { status?: string }[])
-        : []
-
-      const valid = documents.filter(
-        document => document.status === 'Valid'
-      ).length
-
-      const expiring = documents.filter(
-        document => document.status === 'Expiring Soon'
-      ).length
-
-      const expired = documents.filter(
-        document => document.status === 'Expired'
-      ).length
-
-      return {
-        result: `${documents.length} documents · ${valid} valid · ${expiring} expiring · ${expired} expired`,
-      }
-    }
-
-    case 'risk': {
-      const data = await fetchJson(
-        `${API}/reports/risk-detection/`
-      )
-
-      const summary = data.summary ?? {}
-
-      context.highRiskCount = summary.high ?? 0
-
-      return {
-        result: `${summary.total_risks ?? 0} risks · ${summary.high ?? 0} high · ${summary.medium ?? 0} medium · ${summary.low ?? 0} low`,
-      }
-    }
-
-    case 'condition': {
-      context.shouldReview = context.highRiskCount > 0
-
-      return {
-        result: context.shouldReview
-          ? `${context.highRiskCount} high-risk findings detected · Manual Review required`
-          : 'No high-risk findings · Manual Review will be skipped',
-      }
-    }
-
-    case 'review': {
-      if (!context.shouldReview) {
-        return {
-          result: 'Skipped because no high-risk findings were detected',
-          skipped: true,
-        }
-      }
-
-      return {
-        result: `${context.highRiskCount} high-risk findings identified. Open Record-Risk Detection to review them.`,
-      }
-    }
-
-    case 'report': {
-      const token = sessionStorage.getItem('workguard_token')
-      const headers = new Headers()
-
-      if (token) {
-        headers.set('Authorization', `Token ${token}`)
-      }
-
-      const response = await fetch(
-        `${API}/reports/workforce/excel/`,
-        { headers }
-      )
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-
-        throw new Error(
-          errorData.error ||
-            errorData.message ||
-            'Could not generate complete workforce report'
-        )
-      }
-
-      const blob = await response.blob()
-      const url = window.URL.createObjectURL(blob)
-
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'workguard_complete_workforce_report.xlsx'
-
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-
-      window.setTimeout(() => {
-        window.URL.revokeObjectURL(url)
-      }, 1000)
-
-      return {
-        result: 'Complete workforce Excel report downloaded · 7 sheets',
-      }
-    }
-
-    default:
-      throw new Error('Unsupported workflow step')
-  }
 }
 
 export default function WorkflowBuilder() {
@@ -614,6 +391,9 @@ export default function WorkflowBuilder() {
     useState<string | null>(null)
 
   const [isRunning, setIsRunning] = useState(false)
+  const [workflowId, setWorkflowId] = useState<number | null>(null)
+  const [intervalMinutes, setIntervalMinutes] = useState('0')
+  const [reviewTasks, setReviewTasks] = useState<Array<{ id: number; title: string; description: string; severity: string; status: string }>>([])
 
   const [saveMessage, setSaveMessage] = useState(
     'Your workflow is saved in this browser when you click Save.'
@@ -629,6 +409,37 @@ export default function WorkflowBuilder() {
       setSaveMessage('Unable to save workflow in browser storage.')
     }
   }, [nodes, edges])
+
+  useEffect(() => {
+    let active = true
+    fetchJson(`${API}/automation/workflows/`)
+      .then(data => {
+        const savedWorkflows = Array.isArray(data.workflows)
+          ? (data.workflows as Array<{ id: number; definition: { nodes?: WorkflowNode[]; edges?: Edge[] }; interval_minutes?: number | null }>)
+          : []
+        if (!active || savedWorkflows.length === 0) return
+        const latest = savedWorkflows[0]
+        if (Array.isArray(latest.definition?.nodes) && Array.isArray(latest.definition?.edges)) {
+          setWorkflowId(latest.id)
+          setNodes(latest.definition.nodes)
+          setEdges(latest.definition.edges)
+          setIntervalMinutes(String(latest.interval_minutes ?? 0))
+          setSaveMessage('Loaded your company-saved workflow from the server.')
+        }
+      })
+      .catch(() => {
+        if (active) setSaveMessage('Server automation is unavailable. Your browser copy is still available.')
+      })
+
+    fetchJson(`${API}/automation/reviews/`)
+      .then(data => {
+        if (!active) return
+        setReviewTasks(Array.isArray(data.reviews) ? data.reviews as typeof reviewTasks : [])
+      })
+      .catch(() => undefined)
+
+    return () => { active = false }
+  }, [])
 
   const onConnect = useCallback(
     (connection: Connection) => {
@@ -709,18 +520,34 @@ export default function WorkflowBuilder() {
     setSelectedNodeId(null)
   }
 
-  const saveWorkflow = () => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ nodes, edges })
-      )
+  const persistWorkflow = async () => {
+    const payload = {
+      name: 'WorkGuard Workforce Workflow',
+      definition: { nodes, edges },
+      interval_minutes: intervalMinutes === '0' ? null : Number(intervalMinutes),
+    }
+    const response = await fetchJson(
+      workflowId
+        ? `${API}/automation/workflows/${workflowId}/`
+        : `${API}/automation/workflows/`,
+      {
+        method: workflowId ? 'PUT' : 'POST',
+        body: JSON.stringify(payload),
+      }
+    )
+    const saved = response.workflow as { id: number } | undefined
+    if (!saved?.id) throw new Error('The server did not return a saved workflow ID.')
+    setWorkflowId(saved.id)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ nodes, edges }))
+    return saved.id
+  }
 
-      setSaveMessage(
-        `Saved ${nodes.length} steps and ${edges.length} connections in this browser.`
-      )
-    } catch {
-      setSaveMessage('Unable to save workflow.')
+  const saveWorkflow = async () => {
+    try {
+      await persistWorkflow()
+      setSaveMessage(`Saved ${nodes.length} steps and ${edges.length} connections to your company workspace.`)
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : 'Unable to save workflow to the server.')
     }
   }
 
@@ -744,105 +571,57 @@ export default function WorkflowBuilder() {
 
   const runWorkflow = async () => {
     if (isRunning || nodes.length === 0) return
-
     setIsRunning(true)
-
-    const context: ExecutionContext = {
-      highRiskCount: 0,
-      shouldReview: false,
-    }
-
-    setNodes(current =>
-      current.map(node => ({
+    setNodes(current => current.map(node => ({
+      ...node,
+      data: { ...node.data, status: 'Running', result: undefined },
+    })))
+    try {
+      const id = await persistWorkflow()
+      const response = await fetchJson(`${API}/automation/workflows/${id}/run/`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+      const run = response.run as {
+        status: string
+        result?: { results?: Array<{ step_id: string; result: string }> }
+        error?: string
+      }
+      if (run.status !== 'Completed') throw new Error(run.error || 'The workflow did not complete.')
+      const results = run.result?.results ?? []
+      const resultById = new Map(results.map(item => [item.step_id, item.result]))
+      setNodes(current => current.map(node => ({
         ...node,
         data: {
           ...node.data,
-          status: 'Pending',
-          result: undefined,
+          status: 'Completed',
+          result: resultById.get(node.id) ?? 'Completed on the server',
         },
-      }))
-    )
-
-    try {
-      const orderedNodes = getExecutionOrder(nodes, edges)
-
-      for (const node of orderedNodes) {
-        setNodes(current =>
-          current.map(item =>
-            item.id === node.id
-              ? {
-                  ...item,
-                  data: {
-                    ...item.data,
-                    status: 'Running',
-                    result: undefined,
-                  },
-                }
-              : item
-          )
-        )
-
-        try {
-          const outcome = await executeStep(
-            node.data.kind,
-            context
-          )
-
-          setNodes(current =>
-            current.map(item =>
-              item.id === node.id
-                ? {
-                    ...item,
-                    data: {
-                      ...item.data,
-                      status: outcome.skipped
-                        ? 'Skipped'
-                        : 'Completed',
-                      result: outcome.result,
-                    },
-                  }
-                : item
-            )
-          )
-        } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : 'Unknown execution error'
-
-          setNodes(current =>
-            current.map(item =>
-              item.id === node.id
-                ? {
-                    ...item,
-                    data: {
-                      ...item.data,
-                      status: 'Failed',
-                      result: message,
-                    },
-                  }
-                : item
-            )
-          )
-
-          throw new Error(`${node.data.title}: ${message}`)
-        }
-      }
-
-      setSaveMessage(
-        context.shouldReview
-          ? 'Workflow completed. High-risk findings were routed to Manual Review and the workforce report was downloaded.'
-          : 'Workflow completed. No high-risk findings were detected, Manual Review was skipped and the workforce report was downloaded.'
-      )
+      })))
+      const reviewResponse = await fetchJson(`${API}/automation/reviews/`)
+      setReviewTasks(Array.isArray(reviewResponse.reviews) ? reviewResponse.reviews as typeof reviewTasks : [])
+      setSaveMessage('Workflow completed on the server. Review tasks and run history are saved in your company workspace.')
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Workflow execution failed.'
-
+      const message = error instanceof Error ? error.message : 'Workflow execution failed.'
+      setNodes(current => current.map(node => ({
+        ...node,
+        data: { ...node.data, status: 'Failed', result: message },
+      })))
       setSaveMessage(`Workflow stopped: ${message}`)
     } finally {
       setIsRunning(false)
+    }
+  }
+
+  const completeReview = async (id: number) => {
+    try {
+      await fetchJson(`${API}/automation/reviews/${id}/complete/`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+      setReviewTasks(current => current.map(task => task.id === id ? { ...task, status: 'Completed' } : task))
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : 'Could not complete review task.')
     }
   }
 
@@ -868,6 +647,19 @@ export default function WorkflowBuilder() {
             Reset
           </button>
 
+          <select
+            value={intervalMinutes}
+            onChange={event => setIntervalMinutes(event.target.value)}
+            disabled={isRunning}
+            aria-label="Workflow schedule"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700"
+          >
+            <option value="0">Manual only</option>
+            <option value="60">Run every hour</option>
+            <option value="360">Run every 6 hours</option>
+            <option value="1440">Run daily</option>
+          </select>
+
           <button
             onClick={saveWorkflow}
             disabled={isRunning}
@@ -887,6 +679,31 @@ export default function WorkflowBuilder() {
           </button>
         </div>
       </div>
+
+      {reviewTasks.length > 0 && (
+        <section className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">Workflow review tasks</h3>
+            <span className="text-xs text-slate-500">{reviewTasks.filter(task => task.status === 'Open').length} open</span>
+          </div>
+          <div className="space-y-2">
+            {reviewTasks.map(task => (
+              <div key={task.id} className="flex flex-col gap-3 rounded-lg border border-slate-100 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-semibold text-slate-800">{task.title}</p>
+                  <p className="mt-1 text-xs text-slate-600">{task.description}</p>
+                  <p className="mt-1 text-xs text-slate-500">{task.severity} · {task.status}</p>
+                </div>
+                {task.status === 'Open' && (
+                  <button onClick={() => completeReview(task.id)} className="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50">
+                    Mark reviewed
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[230px_minmax(0,1fr)]">
         <aside className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
