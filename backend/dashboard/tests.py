@@ -25,6 +25,7 @@ class GenerativeAssistantProviderTests(TestCase):
             "WORKGUARD_AI_API_KEY": "test-secret",
             "WORKGUARD_AI_BASE_URL": "https://provider.example/v1",
             "WORKGUARD_AI_MODEL": "test-model",
+            "WORKGUARD_AI_SHARE_COMPANY_CONTEXT": "true",
         }, clear=True):
             answer = generate_answer("How can I improve attendance?", "Present: 8", "Owner", "Test Co")
         self.assertEqual(answer, "Here is a useful answer.")
@@ -32,6 +33,25 @@ class GenerativeAssistantProviderTests(TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer test-secret")
         payload = json.loads(request.data.decode("utf-8"))
         self.assertIn("Present: 8", payload["messages"][1]["content"])
+
+
+    @patch("dashboard.ai_provider.urlopen")
+    def test_company_context_is_not_shared_without_explicit_opt_in(self, mock_open):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({
+            "choices": [{"message": {"content": "I can help with general guidance."}}]
+        }).encode("utf-8")
+        mock_open.return_value = response
+        with patch.dict(os.environ, {
+            "WORKGUARD_AI_API_KEY": "test-secret",
+        }, clear=True):
+            generate_answer("How can I improve attendance?", "Private employee facts", "Owner", "Private Company")
+        request = mock_open.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        prompt = payload["messages"][0]["content"] + payload["messages"][1]["content"]
+        self.assertNotIn("Private employee facts", prompt)
+        self.assertNotIn("Private Company", prompt)
 
     @patch("dashboard.ai_provider.urlopen", side_effect=TimeoutError("provider timeout"))
     def test_provider_timeout_falls_back_without_crashing(self, _mock_open):
