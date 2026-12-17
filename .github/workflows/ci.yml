@@ -12,6 +12,7 @@ on:
     branches:
       - main
       - rbac-hardening
+      - complete-workguard-phase2
 
 jobs:
   backend:
