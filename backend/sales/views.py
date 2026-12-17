@@ -28,6 +28,7 @@ from reportlab.platypus import (
 )
 
 from inventory.models import Product, StockMovement
+from accounts.permissions import has_module_permission, audit_event
 from .models import Sale, SaleItem
 
 
@@ -668,17 +669,17 @@ def sales(request):
                         status=409,
                     )
 
-                price = Decimal(
-                    str(
-                        line.get(
-                            "unit_price",
-                            product.selling_price,
-                        )
-                    )
-                )
-
+                price = Decimal(str(line.get("unit_price", product.selling_price)))
                 if price < 0:
                     raise ValueError
+                if price != product.selling_price and not has_module_permission(request, "sales.override_price"):
+                    return JsonResponse({"detail": "You are not authorized to override product selling prices."}, status=403)
+                if price != product.selling_price:
+                    audit_event(request, "SALES_PRICE_OVERRIDE", "Product", product.pk, {
+                        "sku": product.sku,
+                        "standard_price": str(product.selling_price),
+                        "invoice_price": str(price),
+                    })
 
                 amount = qty * price
                 subtotal += amount
@@ -755,10 +756,8 @@ def sales(request):
                     notes="Sale stock deduction",
                 )
 
-        return JsonResponse(
-            sale_data(sale),
-            status=201,
-        )
+        audit_event(request, "SALES_INVOICE_CREATED", "Sale", sale.pk, {"invoice_number": sale.invoice_number, "total": str(sale.total), "payment_status": sale.payment_status, "items": [{"product_id": p.pk, "quantity": str(q), "unit_price": str(price)} for p, q, price, amount in prepared]})
+        return JsonResponse(sale_data(sale), status=201)
 
     except Product.DoesNotExist:
         return JsonResponse(
@@ -830,3 +829,34 @@ def sales_analytics(request):
         "daily_sales": daily,
         "top_products": top_products,
     })
+
+
+@csrf_exempt
+def refund_sale(request, sale_id):
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed."}, status=405)
+    if not has_module_permission(request, "sales.refund"):
+        return JsonResponse({"detail": "You are not authorized to refund invoices."}, status=403)
+    try:
+        with transaction.atomic():
+            sale = Sale.objects.select_for_update().filter(company=request.company, pk=sale_id).first()
+            if sale is None:
+                return JsonResponse({"detail": "Invoice not found."}, status=404)
+            if sale.payment_status == "Refunded":
+                return JsonResponse({"detail": "This invoice has already been refunded."}, status=409)
+            items = list(sale.items.select_related("product"))
+            for item in items:
+                product = Product.objects.select_for_update().get(pk=item.product_id, company=request.company)
+                product.quantity += item.quantity
+                product.save(update_fields=["quantity", "updated_at"])
+                StockMovement.objects.create(company=request.company, product=product, movement_type=StockMovement.IN, quantity=item.quantity, reference=sale.invoice_number, notes="Stock restored for invoice refund")
+            sale.payment_status = "Refunded"
+            sale.save(update_fields=["payment_status"])
+            audit_event(request, "SALES_INVOICE_REFUNDED", "Sale", sale.pk, {
+                "invoice_number": sale.invoice_number,
+                "refund_total": str(sale.total),
+                "stock_restored": [{"product_id": item.product_id, "quantity": str(item.quantity)} for item in items],
+            })
+        return JsonResponse({"message": "Invoice refunded and stock restored.", "sale": sale_data(sale)})
+    except Exception:
+        return JsonResponse({"detail": "Unable to process refund."}, status=400)
