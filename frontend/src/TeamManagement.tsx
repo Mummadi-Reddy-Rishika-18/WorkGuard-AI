@@ -13,6 +13,7 @@ type Member = {
   role: string
   active: boolean
   created_at: string
+  module_permissions: string[]
 }
 
 type TeamRole = 'Owner' | 'Manager' | 'Employee'
@@ -139,6 +140,38 @@ export default function TeamManagement() {
   }
 
   const isOwner = currentRole === 'Owner'
+  const modulePermissionOptions = [
+    { key: 'inventory.view', label: 'View inventory and stock' },
+    { key: 'inventory.manage_products', label: 'Add products and edit product details' },
+    { key: 'inventory.stock_update', label: 'Record stock movements' },
+    { key: 'inventory.manage_suppliers', label: 'Manage suppliers' },
+    { key: 'sales.view', label: 'View invoices and transactions' },
+    { key: 'sales.create_invoice', label: 'Create invoices' },
+    { key: 'sales.view_analytics', label: 'View sales analytics' },
+    { key: 'sales.override_price', label: 'Override invoice prices' },
+    { key: 'sales.refund', label: 'Refund invoices' },
+  ]
+
+  async function togglePermission(member: Member, permission: string, checked: boolean) {
+    const permissions = new Set(member.module_permissions || [])
+    if (checked) permissions.add(permission)
+    else permissions.delete(permission)
+    setError('')
+    try {
+      const token = sessionStorage.getItem('workguard_token') || ''
+      const response = await fetch('/api/auth/team/' + member.id + '/permissions/', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Token ' + token },
+        body: JSON.stringify({ permissions: Array.from(permissions) }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.detail || 'Unable to update module permissions.')
+      setMembers(previous => previous.map(item => item.id === member.id ? { ...item, module_permissions: data.permissions || [] } : item))
+      setMessage('Permissions updated for ' + member.name + '.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to update module permissions.')
+    }
+  }
   const isManager = currentRole === 'Manager'
   const canManageTeam = isOwner
 
@@ -439,6 +472,7 @@ export default function TeamManagement() {
                   <th className="p-3">Email</th>
                   <th className="p-3">Role</th>
                   <th className="p-3">Status</th>
+                  {isOwner && <th className="p-3">Module access</th>}
                   {isOwner && <th className="p-3">Account</th>}
                 </tr>
               </thead>
@@ -470,6 +504,7 @@ export default function TeamManagement() {
                         {member.active ? 'Active' : 'Inactive'}
                       </span>
                     </td>
+                    {isOwner && <td className="p-3 min-w-64"><details><summary className="cursor-pointer text-blue-700">{(member.module_permissions || []).length} permission(s) assigned</summary><div className="mt-2 space-y-2 rounded-lg border bg-gray-50 p-3">{modulePermissionOptions.map(option => <label key={option.key} className="flex items-start gap-2 text-xs"><input type="checkbox" checked={(member.module_permissions || []).includes(option.key)} onChange={event => void togglePermission(member, option.key, event.target.checked)} className="mt-0.5"/><span>{option.label}</span></label>)}</div></details></td>}
                     {isOwner && <td className="p-3"><button type="button" onClick={async () => { try { await request('POST', { active: !member.active, __path: member.id }); await load() } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update account.') } }} className="rounded border px-2 py-1 text-xs">{member.active ? 'Disable' : 'Enable'}</button></td>}
 
                   </tr>
