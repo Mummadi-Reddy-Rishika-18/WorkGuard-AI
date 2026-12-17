@@ -368,6 +368,7 @@ async function fetchJson(
   if (!response.ok) {
     throw new Error(
       data.error ||
+        data.detail ||
         data.message ||
         `Request failed with status ${response.status}`
     )
