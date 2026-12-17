@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "core",
     "inventory",
     "sales",
+    "automation",
 ]
 
 # --------------------------------------------------
@@ -314,4 +315,17 @@ if SENTRY_DSN:
 
 ANALYTICS_ENABLED = (
     os.environ.get("ANALYTICS_ENABLED", "False").lower() == "true"
+)
+
+
+# Optional server-side generative assistant (never expose this key to Vite).
+WORKGUARD_AI_API_KEY = os.environ.get("WORKGUARD_AI_API_KEY", "")
+WORKGUARD_AI_BASE_URL = os.environ.get(
+    "WORKGUARD_AI_BASE_URL", "https://api.openai.com/v1"
+)
+WORKGUARD_AI_MODEL = os.environ.get("WORKGUARD_AI_MODEL", "gpt-4o-mini")
+WORKGUARD_AI_TIMEOUT = float(os.environ.get("WORKGUARD_AI_TIMEOUT", "18"))
+
+WORKGUARD_AI_SHARE_COMPANY_CONTEXT = (
+    os.environ.get("WORKGUARD_AI_SHARE_COMPANY_CONTEXT", "False").lower() == "true"
 )

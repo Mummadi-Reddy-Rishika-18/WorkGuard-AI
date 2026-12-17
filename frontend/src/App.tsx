@@ -852,7 +852,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
   try {
     const response = await apiFetch(`${API}/leaves/delete/${leave.id}/`, {
-      method: 'DELETE',
+      method: 'POST',
     })
 
     const result = await readResponse(response)

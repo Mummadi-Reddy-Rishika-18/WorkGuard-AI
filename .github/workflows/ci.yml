@@ -8,10 +8,12 @@ on:
       - feature/adaptive-business-platform
       - rbac-hardening
       - complete-workguard-phase2
+      - feature/full-platform-completion
   pull_request:
     branches:
       - main
       - rbac-hardening
+      - complete-workguard-phase2
 
 jobs:
   backend:
@@ -33,7 +35,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
-      - run: python manage.py test accounts.tests sales.tests
+      - run: python manage.py test accounts.tests sales.tests dashboard.tests automation.tests
 
   frontend:
     runs-on: ubuntu-latest

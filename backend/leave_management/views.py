@@ -243,8 +243,8 @@ def leave_update_status(request, pk):
 
 @csrf_exempt
 def leave_delete(request, pk):
-    if request.method != "POST":
-        return JsonResponse({"error": "Only POST method is allowed."}, status=405)
+    if request.method not in ("POST", "DELETE"):
+        return JsonResponse({"error": "Only POST or DELETE methods are allowed."}, status=405)
 
     if request.company_role == EMPLOYEE:
         return JsonResponse({"error": "Employees cannot delete leave requests."}, status=403)

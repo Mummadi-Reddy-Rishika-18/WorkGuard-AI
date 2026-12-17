@@ -89,6 +89,9 @@ class RequireApiTokenMiddleware:
         if path == "/api/dashboard/assistant/ask/":
             return method == "POST"
 
+        if path.startswith("/api/automation/"):
+            return False
+
         return False
 
     @staticmethod
@@ -146,11 +149,20 @@ class RequireApiTokenMiddleware:
         if path.startswith("/api/leaves/status/"):
             return method == "POST"
         if path.startswith("/api/leaves/delete/"):
-            return method == "POST"
+            return method in ("POST", "DELETE")
 
         if path in ("/api/dashboard/stats/", "/api/dashboard/analytics/"):
             return method == "GET"
         if path == "/api/dashboard/assistant/ask/":
+            return method == "POST"
+
+        if path == "/api/automation/workflows/":
+            return method in ("GET", "POST")
+        if path.startswith("/api/automation/workflows/"):
+            return method in ("GET", "PUT", "DELETE", "POST")
+        if path == "/api/automation/reviews/":
+            return method == "GET"
+        if path.startswith("/api/automation/reviews/"):
             return method == "POST"
 
         if path.startswith("/api/reports/"):
