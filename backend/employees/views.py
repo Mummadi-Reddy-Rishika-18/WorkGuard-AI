@@ -11,7 +11,7 @@ from .models import Employee
 def employee_queryset(request):
     # TenantManager scopes this queryset to the current company and,
     # for managers, only employees assigned to that manager.
-    return Employee.objects.all().order_by("id")
+    return Employee.objects.filter(company=request.company).order_by("id")
 
 
 def employee_list(request):
