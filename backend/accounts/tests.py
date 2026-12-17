@@ -433,6 +433,15 @@ class BusinessNotificationTests(RoleAccessTests):
         self.assertEqual(len(notifications), 1)
         self.assertEqual(notifications[0]["category"], "low_stock")
 
+        post_response = self.client.post(
+            "/api/auth/notifications/",
+            data={"ids": [BusinessNotification.objects.get(dedup_key="compliance-alert").pk]},
+            content_type="application/json",
+        )
+        self.assertEqual(post_response.status_code, 200)
+        compliance_alert = BusinessNotification.objects.get(dedup_key="compliance-alert")
+        self.assertFalse(compliance_alert.is_read)
+
     def test_manager_without_inventory_permission_sees_no_company_alerts(self):
         BusinessNotification.objects.create(company=self.company, dedup_key="stock-alert-no-grant", category="low_stock", title="Low stock", message="Stock alert")
         self.authenticate(self.manager)
