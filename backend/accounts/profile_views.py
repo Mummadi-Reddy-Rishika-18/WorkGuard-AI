@@ -23,6 +23,7 @@ def current_user(request):
     return JsonResponse({
         "user": {"id": request.user.pk, "name": request.user.get_full_name() or request.user.email or request.user.username, "email": request.user.email},
         "company": {"id": request.company.pk, "name": request.company.name},
+        "enabled_modules": request.company.enabled_modules or ["workforce"],
         "role": request.company_role,
         "module_permissions": (request.company_membership.module_permissions or []) if request.company_membership else [],
         "must_change_password": bool(profile and profile.must_change_password),
