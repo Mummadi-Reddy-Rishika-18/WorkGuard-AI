@@ -100,3 +100,64 @@ def set_member_status(request, membership_id):
     if not active:
         Token.objects.filter(user=member.user).delete()
     return JsonResponse({"message": "Account enabled successfully." if active else "Account disabled successfully.", "active": active})
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def manager_assignments(request):
+    company, role = _company_role(request)
+    if company is None or role != CompanyMembership.ROLE_OWNER:
+        return JsonResponse({"detail": "Only the Owner can manage employee assignments."}, status=403)
+
+    if request.method == "GET":
+        employees = Employee.objects.filter(company=company).select_related("manager").order_by("full_name")
+        managers = CompanyMembership.objects.filter(
+            company=company,
+            role=CompanyMembership.ROLE_MANAGER,
+            is_active=True,
+            user__is_active=True,
+        ).select_related("user").order_by("created_at")
+        return JsonResponse({
+            "managers": [{
+                "id": item.user_id,
+                "name": item.user.get_full_name() or item.user.email,
+                "email": item.user.email,
+            } for item in managers],
+            "employees": [{
+                "id": item.pk,
+                "employee_id": item.employee_id,
+                "name": item.full_name,
+                "manager_id": item.manager_id,
+            } for item in employees],
+        })
+
+    try:
+        data = json.loads(request.body or b"{}")
+        employee_id = int(data.get("employee_id"))
+        manager_id = data.get("manager_id")
+        if manager_id in ("", None):
+            manager = None
+        else:
+            manager_membership = CompanyMembership.objects.select_related("user").filter(
+                company=company,
+                user_id=int(manager_id),
+                role=CompanyMembership.ROLE_MANAGER,
+                is_active=True,
+                user__is_active=True,
+            ).first()
+            if manager_membership is None:
+                return JsonResponse({"detail": "Select an active Manager from this company."}, status=400)
+            manager = manager_membership.user
+
+        employee = Employee.objects.filter(company=company, pk=employee_id).first()
+        if employee is None:
+            return JsonResponse({"detail": "Employee not found in this company."}, status=404)
+
+        employee.manager = manager
+        employee.save(update_fields=["manager"])
+        return JsonResponse({
+            "message": "Employee assignment updated successfully.",
+            "employee_id": employee.pk,
+            "manager_id": manager.pk if manager else None,
+        })
+    except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
+        return JsonResponse({"detail": "Provide a valid employee_id and manager_id."}, status=400)
