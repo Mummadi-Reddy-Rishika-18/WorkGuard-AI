@@ -2,6 +2,7 @@ from django.urls import path
 from . import views, transfer_views, team_views, business_views
 urlpatterns = [
     path("team/", team_views.team_members, name="team-members"),
+    path("team/assignments/", team_views.manager_assignments, name="manager-assignments"),
     path("team/<int:membership_id>/status/", team_views.set_member_status, name="team-member-status"),
     path("business-settings/", business_views.business_settings, name="business-settings"),
     path("register/", views.register), path("verify-email/", views.verify_email),
