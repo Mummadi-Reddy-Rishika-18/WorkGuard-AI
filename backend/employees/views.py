@@ -12,6 +12,8 @@ def employee_list(request):
         return JsonResponse({'error': 'Only GET method is allowed'}, status=405)
 
     employees = Employee.objects.all().order_by('id')
+    if request.company_role == 'Manager':
+        employees = employees.filter(manager=request.user)
 
     data = []
 
@@ -25,7 +27,7 @@ def employee_list(request):
             'department': employee.department,
             'designation': employee.designation,
             'joining_date': employee.joining_date.isoformat() if employee.joining_date else '',
-            'monthly_salary': str(employee.monthly_salary),
+            'monthly_salary': str(employee.monthly_salary) if request.company_role == 'Owner' else None,
             'status': employee.status,
         })
 

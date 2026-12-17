@@ -78,6 +78,8 @@ def get_report_data(report_type):
         records = Attendance.objects.select_related(
             "employee"
         ).all().order_by("-date", "employee__full_name")
+        if request.company_role == "Manager":
+            records = records.filter(employee__manager=request.user)
 
         headers = [
             "Employee ID",
@@ -109,6 +111,8 @@ def get_report_data(report_type):
         records = LeaveRequest.objects.select_related(
             "employee"
         ).all().order_by("-created_at")
+        if request.company_role == "Manager":
+            records = records.filter(employee__manager=request.user)
 
         headers = [
             "Employee ID",

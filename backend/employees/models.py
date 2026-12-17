@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from accounts.models import Company
@@ -15,6 +16,14 @@ class Employee(models.Model):
         Company,
         on_delete=models.CASCADE,
         related_name="employees",
+    )
+    manager = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="managed_employees",
+        help_text="Manager responsible for this employee. Must belong to the same company.",
     )
     employee_id = models.CharField(max_length=20)
     full_name = models.CharField(max_length=100)

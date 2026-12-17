@@ -15,7 +15,12 @@ type Member = {
   created_at: string
 }
 
-type TeamRole = 'Admin' | 'HR Manager' | 'Employee'
+type TeamRole = 'Owner' | 'Manager' | 'Employee'
+
+type AssignmentData = {
+  managers: { id: number; name: string; email: string }[]
+  employees: { id: number; employee_id: string; name: string; manager_id: number | null }[]
+}
 
 type TeamResponse = {
   current_role: TeamRole
@@ -31,6 +36,8 @@ export default function TeamManagement() {
   const [message, setMessage] = useState('')
   const [temporaryPassword, setTemporaryPassword] = useState('')
   const [copyMessage, setCopyMessage] = useState('')
+  const [assignmentData, setAssignmentData] = useState<AssignmentData>({ managers: [], employees: [] })
+  const [assignmentError, setAssignmentError] = useState('')
 
   const [form, setForm] = useState({
     name: '',
@@ -43,13 +50,15 @@ export default function TeamManagement() {
     async (method: string, body?: unknown) => {
       const token = sessionStorage.getItem('workguard_token') || ''
 
-      const response = await fetch('/api/auth/team/', {
+      const route = body && typeof body === 'object' && '__path' in body ? `/api/auth/team/${(body as any).__path}/status/` : '/api/auth/team/'
+      const payload = body && typeof body === 'object' && '__path' in body ? { active: (body as any).active } : body
+      const response = await fetch(route, {
         method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Token ${token}`,
         },
-        body: body ? JSON.stringify(body) : undefined,
+        body: payload ? JSON.stringify(payload) : undefined,
       })
 
       const data = await response.json().catch(() => ({}))
@@ -94,9 +103,44 @@ export default function TeamManagement() {
     void load()
   }, [load])
 
-  const isAdmin = currentRole === 'Admin'
-  const isHRManager = currentRole === 'HR Manager'
-  const canManageTeam = isAdmin || isHRManager
+
+  const loadAssignments = useCallback(async () => {
+    const token = sessionStorage.getItem('workguard_token') || ''
+    const response = await fetch('/api/auth/team/assignments/', {
+      headers: { Authorization: `Token ${token}` },
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.detail || 'Unable to load assignments.')
+    setAssignmentData(data)
+  }, [])
+
+  useEffect(() => {
+    if (currentRole === 'Owner') {
+      void loadAssignments().catch(error => setAssignmentError(error instanceof Error ? error.message : 'Unable to load assignments.'))
+    }
+  }, [currentRole, loadAssignments])
+
+  async function assignManager(employeeId: number, managerId: string) {
+    const token = sessionStorage.getItem('workguard_token') || ''
+    setAssignmentError('')
+    try {
+      const response = await fetch('/api/auth/team/assignments/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Token ${token}` },
+        body: JSON.stringify({ employee_id: employeeId, manager_id: managerId || null }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.detail || 'Unable to assign employee.')
+      await loadAssignments()
+      setMessage(data.message || 'Assignment updated.')
+    } catch (error) {
+      setAssignmentError(error instanceof Error ? error.message : 'Unable to assign employee.')
+    }
+  }
+
+  const isOwner = currentRole === 'Owner'
+  const isManager = currentRole === 'Manager'
+  const canManageTeam = isOwner
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -106,8 +150,8 @@ export default function TeamManagement() {
       return
     }
 
-    if (form.role === 'HR Manager' && !isAdmin) {
-      setError('Only Admin can create HR Manager accounts.')
+    if (!isOwner) {
+      setError('Only the Owner can create team accounts.')
       return
     }
 
@@ -278,18 +322,10 @@ export default function TeamManagement() {
                 Employee
               </option>
 
-              {isAdmin && (
-                <option value="HR Manager">
-                  HR Manager
-                </option>
-              )}
+              {isOwner && <option value="Manager">Manager</option>}
             </select>
 
-            {isHRManager && (
-              <p className="mt-1 text-xs text-gray-500">
-                HR Managers can create Employee accounts only.
-              </p>
-            )}
+            {isManager && <p className="mt-1 text-xs text-gray-500">Managers can view team accounts but cannot create or disable accounts.</p>}
           </div>
 
           {form.role === 'Employee' && (
@@ -327,6 +363,40 @@ export default function TeamManagement() {
             </button>
           </div>
         </form>
+      )}
+
+
+      {isOwner && (
+        <section className="overflow-hidden rounded-xl border bg-white">
+          <div className="border-b p-4">
+            <h3 className="font-semibold">Manager assignments</h3>
+            <p className="mt-1 text-sm text-gray-500">Assign each employee to a manager. Managers will only see employees assigned to them.</p>
+          </div>
+          {assignmentError && <p className="m-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{assignmentError}</p>}
+          {assignmentData.employees.length === 0 ? (
+            <p className="p-4 text-sm text-gray-500">No employee records available to assign.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-gray-50 text-gray-500"><tr><th className="p-3">Employee</th><th className="p-3">Employee ID</th><th className="p-3">Assigned manager</th></tr></thead>
+                <tbody>
+                  {assignmentData.employees.map(employee => (
+                    <tr key={employee.id} className="border-t">
+                      <td className="p-3 font-medium">{employee.name}</td>
+                      <td className="p-3">{employee.employee_id}</td>
+                      <td className="p-3">
+                        <select className="w-full rounded-lg border p-2" value={employee.manager_id || ''} onChange={event => void assignManager(employee.id, event.target.value)}>
+                          <option value="">Unassigned</option>
+                          {assignmentData.managers.map(manager => <option key={manager.id} value={manager.id}>{manager.name} ({manager.email})</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       )}
 
       {/* Company accounts */}
@@ -369,6 +439,7 @@ export default function TeamManagement() {
                   <th className="p-3">Email</th>
                   <th className="p-3">Role</th>
                   <th className="p-3">Status</th>
+                  {isOwner && <th className="p-3">Account</th>}
                 </tr>
               </thead>
 
@@ -399,6 +470,7 @@ export default function TeamManagement() {
                         {member.active ? 'Active' : 'Inactive'}
                       </span>
                     </td>
+                    {isOwner && <td className="p-3"><button type="button" onClick={async () => { try { await request('POST', { active: !member.active, __path: member.id }); await load() } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update account.') } }} className="rounded border px-2 py-1 text-xs">{member.active ? 'Disable' : 'Enable'}</button></td>}
 
                   </tr>
                 ))}

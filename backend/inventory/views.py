@@ -1,32 +1,98 @@
 import json
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
+
 from django.db import IntegrityError, transaction
-from .models import Product, StockMovement
+from django.db.models import F
+from django.http import JsonResponse
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
+
+from .models import Product, StockMovement, Supplier
 
 
-def product_data(p):
-    return {"id": p.id, "name": p.name, "sku": p.sku, "category": p.category, "description": p.description, "unit": p.unit, "quantity": str(p.quantity), "reorder_level": str(p.reorder_level), "cost_price": str(p.cost_price), "selling_price": str(p.selling_price), "is_low_stock": p.is_low_stock, "is_active": p.is_active}
+def supplier_data(supplier):
+    return {
+        "id": supplier.id,
+        "name": supplier.name,
+        "contact_person": supplier.contact_person,
+        "phone": supplier.phone,
+        "email": supplier.email,
+        "address": supplier.address,
+    }
+
+
+def product_data(product):
+    today = timezone.localdate()
+    expiry_status = "No expiry date"
+    if product.expiry_date:
+        if product.expiry_date < today:
+            expiry_status = "Expired"
+        elif product.expiry_date <= today + timedelta(days=30):
+            expiry_status = "Expiring soon"
+        else:
+            expiry_status = "Valid"
+    return {
+        "id": product.id,
+        "name": product.name,
+        "sku": product.sku,
+        "category": product.category,
+        "description": product.description,
+        "unit": product.unit,
+        "quantity": str(product.quantity),
+        "reorder_level": str(product.reorder_level),
+        "cost_price": str(product.cost_price),
+        "selling_price": str(product.selling_price),
+        "is_low_stock": product.is_low_stock,
+        "is_active": product.is_active,
+        "supplier_id": product.supplier_id,
+        "supplier_name": product.supplier.name if product.supplier else "",
+        "expiry_date": product.expiry_date.isoformat() if product.expiry_date else "",
+        "expiry_status": expiry_status,
+    }
+
 
 @csrf_exempt
 def products(request):
     company = request.company
     if request.method == "GET":
-        qs = Product.objects.filter(company=company, is_active=True)
-        return JsonResponse({"products": [product_data(p) for p in qs], "low_stock_count": qs.filter(quantity__lte=models_f("reorder_level")).count()})
+        qs = Product.objects.filter(company=company, is_active=True).select_related("supplier")
+        low_stock_count = qs.filter(quantity__lte=F("reorder_level")).count()
+        return JsonResponse({
+            "products": [product_data(product) for product in qs],
+            "low_stock_count": low_stock_count,
+            "expiry_alert_count": qs.filter(expiry_date__isnull=False, expiry_date__lte=timezone.localdate() + timedelta(days=30)).count(),
+        })
     if request.method != "POST":
         return JsonResponse({"detail": "Method not allowed."}, status=405)
     try:
         data = json.loads(request.body or "{}")
-        p = Product.objects.create(company=company, name=data["name"].strip(), sku=data["sku"].strip(), category=data.get("category", ""), description=data.get("description", ""), unit=data.get("unit", "piece"), quantity=Decimal(str(data.get("quantity", 0))), reorder_level=Decimal(str(data.get("reorder_level", 5))), cost_price=Decimal(str(data.get("cost_price", 0))), selling_price=Decimal(str(data.get("selling_price", 0))))
-        return JsonResponse(product_data(p), status=201)
+        supplier = None
+        if data.get("supplier_id"):
+            supplier = Supplier.objects.get(pk=data["supplier_id"], company=company)
+        expiry_date = data.get("expiry_date") or None
+        product = Product.objects.create(
+            company=company,
+            supplier=supplier,
+            name=str(data["name"]).strip(),
+            sku=str(data["sku"]).strip(),
+            category=data.get("category", ""),
+            description=data.get("description", ""),
+            unit=data.get("unit", "piece"),
+            quantity=Decimal(str(data.get("quantity", 0))),
+            reorder_level=Decimal(str(data.get("reorder_level", 5))),
+            cost_price=Decimal(str(data.get("cost_price", 0))),
+            selling_price=Decimal(str(data.get("selling_price", 0))),
+            expiry_date=expiry_date,
+        )
+        return JsonResponse(product_data(product), status=201)
+    except Supplier.DoesNotExist:
+        return JsonResponse({"detail": "Supplier not found in this business."}, status=400)
     except (KeyError, ValueError, InvalidOperation, TypeError):
-        return JsonResponse({"detail": "Provide a product name, SKU and valid numeric stock/prices."}, status=400)
+        return JsonResponse({"detail": "Provide a product name, SKU and valid stock, prices and expiry date."}, status=400)
     except IntegrityError:
         return JsonResponse({"detail": "A product with this SKU already exists."}, status=409)
 
-from django.db.models import F as models_f
 
 @csrf_exempt
 def stock_movement(request):
@@ -35,7 +101,9 @@ def stock_movement(request):
     try:
         data = json.loads(request.body or "{}")
         with transaction.atomic():
-            product = Product.objects.select_for_update().get(pk=data["product_id"], company=request.company, is_active=True)
+            product = Product.objects.select_for_update().select_related("supplier").get(
+                pk=data["product_id"], company=request.company, is_active=True
+            )
             qty = Decimal(str(data["quantity"]))
             if qty <= 0:
                 raise ValueError
@@ -51,9 +119,43 @@ def stock_movement(request):
             else:
                 raise ValueError
             product.save(update_fields=["quantity", "updated_at"])
-            StockMovement.objects.create(company=request.company, product=product, movement_type=kind, quantity=qty, reference=data.get("reference", ""), notes=data.get("notes", ""))
+            StockMovement.objects.create(
+                company=request.company,
+                product=product,
+                movement_type=kind,
+                quantity=qty,
+                reference=data.get("reference", ""),
+                notes=data.get("notes", ""),
+            )
         return JsonResponse(product_data(product))
     except Product.DoesNotExist:
         return JsonResponse({"detail": "Product not found."}, status=404)
     except (KeyError, ValueError, InvalidOperation, TypeError):
         return JsonResponse({"detail": "Invalid stock movement details."}, status=400)
+
+
+@csrf_exempt
+def suppliers(request):
+    if request.method == "GET":
+        rows = Supplier.objects.filter(company=request.company)
+        return JsonResponse({"suppliers": [supplier_data(item) for item in rows]})
+    if request.method != "POST":
+        return JsonResponse({"detail": "Method not allowed."}, status=405)
+    try:
+        data = json.loads(request.body or "{}")
+        name = str(data.get("name", "")).strip()
+        if not name:
+            return JsonResponse({"detail": "Supplier name is required."}, status=400)
+        item = Supplier.objects.create(
+            company=request.company,
+            name=name,
+            contact_person=str(data.get("contact_person", "")).strip(),
+            phone=str(data.get("phone", "")).strip(),
+            email=str(data.get("email", "")).strip(),
+            address=str(data.get("address", "")).strip(),
+        )
+        return JsonResponse(supplier_data(item), status=201)
+    except IntegrityError:
+        return JsonResponse({"detail": "A supplier with this name already exists."}, status=409)
+    except (json.JSONDecodeError, TypeError):
+        return JsonResponse({"detail": "Invalid supplier details."}, status=400)

@@ -259,7 +259,7 @@ function Modal({ title, onClose, children }: {
 
 function App() {
   const [page, setPage] = useState<Page>('Dashboard')
-  const [userRole, setUserRole] = useState<'Admin' | 'HR Manager' | 'Employee' | ''>('')
+  const [userRole, setUserRole] = useState<'Owner' | 'Manager' | 'Employee' | ''>('')
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [canAccessTeamManagement, setCanAccessTeamManagement] = useState(false)
   const [enabledModules, setEnabledModules] = useState<string[]>(['workforce'])
@@ -345,10 +345,10 @@ function App() {
       const identity = await readResponse(identityResponse)
       if (!identityResponse.ok) throw new Error(identity.detail || 'Unable to load account details.')
 
-      const role = identity.role as 'Admin' | 'HR Manager' | 'Employee'
+      const role = identity.role as 'Owner' | 'Manager' | 'Employee'
       setUserRole(role)
       setCurrentUser(identity)
-      setCanAccessTeamManagement(role === 'Admin' || role === 'HR Manager')
+      setCanAccessTeamManagement(role === 'Owner')
       if (role !== 'Employee') {
         try {
           const businessResponse = await apiFetch(`${API}/auth/business-settings/`)
@@ -366,15 +366,23 @@ function App() {
             compliance: `${API}/compliance/`,
             leaves: `${API}/leaves/`,
           }
-        : {
-            dashboard: `${API}/dashboard/stats/`,
-            analytics: `${API}/dashboard/analytics/`,
-            employees: `${API}/employees/`,
-            attendance: `${API}/attendance/`,
-            payroll: `${API}/payroll/`,
-            compliance: `${API}/compliance/`,
-            leaves: `${API}/leaves/`,
-          }
+        : role === 'Manager'
+          ? {
+              dashboard: `${API}/dashboard/stats/`,
+              analytics: `${API}/dashboard/analytics/`,
+              employees: `${API}/employees/`,
+              attendance: `${API}/attendance/`,
+              leaves: `${API}/leaves/`,
+            }
+          : {
+              dashboard: `${API}/dashboard/stats/`,
+              analytics: `${API}/dashboard/analytics/`,
+              employees: `${API}/employees/`,
+              attendance: `${API}/attendance/`,
+              payroll: `${API}/payroll/`,
+              compliance: `${API}/compliance/`,
+              leaves: `${API}/leaves/`,
+            }
 
       const results = await Promise.all(Object.entries(endpoints).map(async ([key, url]) => {
         try {
@@ -1609,10 +1617,9 @@ async function handleLeaveDelete(leave: LeaveRequest) {
             <nav className="space-y-1">
               {navigation.filter(item => {
                 if (userRole === 'Employee') return item.name === 'Employee Portal'
-                if (item.name === 'Employee Portal') return false
-                if (item.name === 'Team Management' && !canAccessTeamManagement) return false
-                if (userRole === 'HR Manager' && ['AI Workforce Assistant', 'Workflow Builder', 'Record-Risk Detection'].includes(item.name)) return false
-                return true
+                if (userRole === 'Manager') return ['Dashboard', 'Employees', 'Attendance', 'Leave', 'Reports', 'Inventory', 'Sales & Billing'].includes(item.name)
+                if (userRole === 'Owner') return item.name !== 'Employee Portal'
+                return false
               }).map(item => {
                 const Icon = item.icon
 
@@ -1812,7 +1819,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       Welcome back!
                     </h1>
                     <p className="mt-1 text-sm text-gray-500">
-                      Here's your workforce overview for today.
+                      {userRole === 'Owner' ? 'Here is your complete business overview.' : 'Here is your operational team overview.'}
                     </p>
                   </div>
 
