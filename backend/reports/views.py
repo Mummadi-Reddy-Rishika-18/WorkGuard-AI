@@ -224,7 +224,7 @@ def get_report_data(report_type, request):
 def safe_excel_value(value):
     """Keep user-controlled text from being interpreted as an Excel formula."""
     text = str(value) if value is not None else "-"
-    if text.lstrip(" \\t\\r\\n").startswith(("=", "+", "-", "@")):
+    if text.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")):
         return "'" + text
     return text
 
