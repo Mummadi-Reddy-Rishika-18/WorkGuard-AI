@@ -755,6 +755,7 @@ def sales(request):
                     reference=sale.invoice_number,
                     notes="Sale stock deduction",
                 )
+                audit_event(request, "STOCK_MOVEMENT_RECORDED", "Product", product.pk, {"movement_type": "OUT", "quantity": str(qty), "reference": sale.invoice_number, "reason": "invoice"})
 
         audit_event(request, "SALES_INVOICE_CREATED", "Sale", sale.pk, {"invoice_number": sale.invoice_number, "total": str(sale.total), "payment_status": sale.payment_status, "items": [{"product_id": p.pk, "quantity": str(q), "unit_price": str(price)} for p, q, price, amount in prepared]})
         return JsonResponse(sale_data(sale), status=201)
@@ -850,6 +851,7 @@ def refund_sale(request, sale_id):
                 product.quantity += item.quantity
                 product.save(update_fields=["quantity", "updated_at"])
                 StockMovement.objects.create(company=request.company, product=product, movement_type=StockMovement.IN, quantity=item.quantity, reference=sale.invoice_number, notes="Stock restored for invoice refund")
+                audit_event(request, "STOCK_MOVEMENT_RECORDED", "Product", product.pk, {"movement_type": "IN", "quantity": str(item.quantity), "reference": sale.invoice_number, "reason": "refund"})
             sale.payment_status = "Refunded"
             sale.save(update_fields=["payment_status"])
             audit_event(request, "SALES_INVOICE_REFUNDED", "Sale", sale.pk, {
