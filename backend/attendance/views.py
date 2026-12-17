@@ -12,6 +12,8 @@ def attendance_list(request):
     records = Attendance.objects.select_related(
         'employee'
     ).all().order_by('-date', '-id')
+    if request.company_role == 'Manager':
+        records = records.filter(employee__manager=request.user)
 
     data = []
 
@@ -52,7 +54,8 @@ def attendance_create(request):
 
         try:
             employee = Employee.objects.get(
-                employee_id=employee_id
+                employee_id=employee_id,
+                **({'manager': request.user} if request.company_role == 'Manager' else {})
             )
         except Employee.DoesNotExist:
             return JsonResponse(
@@ -117,7 +120,11 @@ def attendance_update(request, pk):
     try:
         body = json.loads(request.body)
 
-        record = get_object_or_404(Attendance, pk=pk)
+        record = get_object_or_404(
+            Attendance.objects.select_related('employee'),
+            pk=pk,
+            **({'employee__manager': request.user} if request.company_role == 'Manager' else {})
+        )
 
         employee_id = body.get(
             'employee_id',
@@ -136,7 +143,8 @@ def attendance_update(request, pk):
 
         try:
             employee = Employee.objects.get(
-                employee_id=employee_id
+                employee_id=employee_id,
+                **({'manager': request.user} if request.company_role == 'Manager' else {})
             )
         except Employee.DoesNotExist:
             return JsonResponse(
@@ -201,7 +209,11 @@ def attendance_delete(request, pk):
             'error': 'Only POST method is allowed'
         }, status=405)
 
-    record = get_object_or_404(Attendance, pk=pk)
+    record = get_object_or_404(
+        Attendance.objects.select_related('employee'),
+        pk=pk,
+        **({'employee__manager': request.user} if request.company_role == 'Manager' else {})
+    )
     record.delete()
 
     return JsonResponse({
