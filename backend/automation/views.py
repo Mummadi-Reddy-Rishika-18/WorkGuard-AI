@@ -102,7 +102,7 @@ def run_workflow(request, workflow_id):
             "error": run.error, "started_at": run.started_at.isoformat(),
             "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         }
-    }, status=status)
+    })
 
 
 @csrf_exempt
