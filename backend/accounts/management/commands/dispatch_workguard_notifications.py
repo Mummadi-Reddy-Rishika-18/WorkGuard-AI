@@ -86,7 +86,7 @@ class Command(BaseCommand):
                     continue
                 if not settings.EMAIL_HOST_USER or not settings.EMAIL_HOST_PASSWORD:
                     self.stdout.write(self.style.WARNING(
-                        f\"Created in-app alert {notification.pk}; SMTP is not configured, so no email was sent.\"
+                        f"Created in-app alert {notification.pk}; SMTP is not configured, so no email was sent."
                     ))
                     continue
                 try:
