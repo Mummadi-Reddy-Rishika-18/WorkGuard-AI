@@ -224,6 +224,18 @@ class RequireApiTokenMiddleware:
         if request.path in ("/api/auth/logout/", "/api/auth/change-password/"):
             return self.get_response(request)
 
+        # Inventory and Sales & Billing expose stock, pricing, invoices,
+        # customer transactions and revenue. These are Owner-only modules.
+        # Do not rely on hiding their navigation items in the frontend.
+        if (
+            request.path.startswith("/api/inventory/")
+            or request.path.startswith("/api/sales/")
+        ) and role != self.OWNER:
+            return JsonResponse(
+                {"detail": "Only the business Owner can access Inventory and Sales & Billing."},
+                status=403,
+            )
+
         enabled_modules = set(company.enabled_modules or ["workforce"])
         if request.path.startswith("/api/inventory/") and "inventory" not in enabled_modules:
             return JsonResponse(
