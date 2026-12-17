@@ -2511,7 +2511,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                           <th className="p-3">Employee ID</th>
                           <th className="p-3">Department</th>
                           <th className="p-3">Designation</th>
-                          <th className="p-3">Salary</th>
+                          {userRole === 'Owner' && <th className="p-3">Salary</th>}
                           <th className="p-3">Status</th>
                           <th className="p-3">Actions</th>
                         </tr>
@@ -2527,7 +2527,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                             <td className="p-3">{employee.employee_id}</td>
                             <td className="p-3">{employee.department}</td>
                             <td className="p-3">{employee.designation}</td>
-                            <td className="p-3">{money(employee.monthly_salary)}</td>
+                            {userRole === 'Owner' && <td className="p-3">{money(employee.monthly_salary)}</td>}
                             <td className="p-3"><Status value={employee.status} /></td>
                             <td className="p-3">
                               <div className="flex items-center gap-2">
@@ -3722,19 +3722,21 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                   onChange={e => setEmployeeForm({ ...employeeForm, joining_date: e.target.value })}
                 />
               </div>
-              <div>
-                <label className="mb-1.5 block text-sm font-medium">Monthly Salary (₹)</label>
-                <input
-                  required
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className={inputStyle}
-                  placeholder="Enter monthly salary"
-                  value={employeeForm.monthly_salary}
-                  onChange={e => setEmployeeForm({ ...employeeForm, monthly_salary: e.target.value })}
-                />
-              </div>
+              {userRole === 'Owner' && (
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium">Monthly Salary (₹)</label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className={inputStyle}
+                    placeholder="Enter monthly salary"
+                    value={employeeForm.monthly_salary}
+                    onChange={e => setEmployeeForm({ ...employeeForm, monthly_salary: e.target.value })}
+                  />
+                </div>
+              )}
               <div>
                 <label className="mb-1.5 block text-sm font-medium">Employment Status</label>
                 <select
