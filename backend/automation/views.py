@@ -30,6 +30,8 @@ def workflows(request):
         return JsonResponse({"detail": "Method not allowed."}, status=405)
     try:
         data = json.loads(request.body or "{}")
+        if not isinstance(data, dict):
+            return JsonResponse({"detail": "Send a JSON object."}, status=400)
         name = str(data.get("name", "Untitled workflow")).strip()[:120]
         definition = data.get("definition")
         interval = data.get("interval_minutes")
@@ -60,6 +62,8 @@ def workflow_detail(request, workflow_id):
     if request.method == "PUT":
         try:
             data = json.loads(request.body or "{}")
+            if not isinstance(data, dict):
+                return JsonResponse({"detail": "Send a JSON object."}, status=400)
             if "name" in data:
                 item.name = str(data["name"]).strip()[:120]
             if "definition" in data:
