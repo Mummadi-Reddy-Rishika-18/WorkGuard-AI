@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.core.mail import send_mail
 from django.utils import timezone
+from django.db.models import F
 
 from accounts.models import Company, BusinessNotification
 from compliance.models import ComplianceDocument
@@ -46,7 +47,7 @@ class Command(BaseCommand):
 
             products = Product._base_manager.filter(
                 company=company, is_active=True,
-                quantity__lte=0,
+                quantity__lte=F('reorder_level'),
             )
             for product in products:
                 key = f"stock-out-{product.pk}-{product.quantity}"
@@ -81,6 +82,11 @@ class Command(BaseCommand):
                 if not recipients:
                     self.stdout.write(self.style.WARNING(
                         f"Created in-app alert {notification.pk}; no owner email is configured."
+                    ))
+                    continue
+                if not settings.EMAIL_HOST_USER or not settings.EMAIL_HOST_PASSWORD:
+                    self.stdout.write(self.style.WARNING(
+                        f\"Created in-app alert {notification.pk}; SMTP is not configured, so no email was sent.\"
                     ))
                     continue
                 try:
