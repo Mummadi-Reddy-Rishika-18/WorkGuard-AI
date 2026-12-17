@@ -12,15 +12,21 @@ from leave_management.models import LeaveRequest
 def dashboard_stats(request):
     today = timezone.localdate()
 
-    total_employees = Employee.objects.count()
-    active_employees = Employee.objects.filter(status='Active').count()
+    employee_scope = Employee.objects.all()
+    if request.company_role == 'Manager':
+        employee_scope = employee_scope.filter(manager=request.user)
+    total_employees = employee_scope.count()
+    active_employees = employee_scope.filter(status='Active').count()
 
-    present_today = Attendance.objects.filter(
+    attendance_scope = Attendance.objects.all()
+    if request.company_role == 'Manager':
+        attendance_scope = attendance_scope.filter(employee__manager=request.user)
+    present_today = attendance_scope.filter(
         date=today,
         status='Present'
     ).count()
 
-    absent_today = Attendance.objects.filter(
+    absent_today = attendance_scope.filter(
         date=today,
         status='Absent'
     ).count()
@@ -42,7 +48,7 @@ def dashboard_stats(request):
     ).count()
 
     if request.company_role == 'Manager':
-        pending_leaves = LeaveRequest.objects.filter(status='Pending').count()
+        pending_leaves = LeaveRequest.objects.filter(status='Pending', employee__manager=request.user).count()
         return JsonResponse({
             'employees': {'total': total_employees, 'active': active_employees},
             'attendance': {'present_today': present_today, 'absent_today': absent_today},
@@ -92,6 +98,8 @@ def monthly_hr_analytics(request):
             date__year=year,
             date__month=month_index
         )
+        if request.company_role == 'Manager':
+            attendance_records = attendance_records.filter(employee__manager=request.user)
 
         present = attendance_records.filter(
             status='Present'
