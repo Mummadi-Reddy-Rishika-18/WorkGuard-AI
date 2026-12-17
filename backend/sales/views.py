@@ -964,8 +964,6 @@ def review_refund(request, refund_id):
                 approved_total = RefundRequest.objects.filter(sale=sale, status=RefundRequest.APPROVED).aggregate(total=Sum("amount"))["total"] or Decimal("0")
                 if approved_total + refund.amount >= sale.total:
                     sale.payment_status = "Refunded"
-                else:
-                    sale.payment_status = "Partial"
                 sale.save(update_fields=["payment_status"])
             else:
                 refund.status = RefundRequest.REJECTED
