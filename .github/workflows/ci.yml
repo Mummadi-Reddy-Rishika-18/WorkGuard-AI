@@ -1,3 +1,4 @@
+# RBAC hardening is validated by the same backend and frontend checks.
 name: WorkGuard AI CI
 
 on:
