@@ -89,6 +89,18 @@ class RequireApiTokenMiddleware:
         if path == "/api/dashboard/assistant/ask/":
             return method == "POST"
 
+        if path.startswith("/api/automation/"):
+            return False
+
+        if path == "/api/automation/workflows/":
+            return method in ("GET", "POST")
+        if path.startswith("/api/automation/workflows/"):
+            return method in ("GET", "PUT", "DELETE", "POST")
+        if path == "/api/automation/reviews/":
+            return method == "GET"
+        if path.startswith("/api/automation/reviews/"):
+            return method == "POST"
+
         return False
 
     @staticmethod
