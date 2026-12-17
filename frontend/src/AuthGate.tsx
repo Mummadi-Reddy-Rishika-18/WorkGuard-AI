@@ -407,6 +407,7 @@ export default function AuthGate({
           {error && <p role="alert" style={{ color: '#b91c1c', background: '#fef2f2', padding: 10, borderRadius: 8 }}>{error}</p>}
           {message && <p style={{ color: '#047857' }}>{message}</p>}
           <form onSubmit={changeTemporaryPassword} style={{ display: 'grid', gap: 12, marginTop: 18 }}>
+            <label>Temporary password<input required type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} style={field}/></label>
             <label>New password<input required minLength={8} type="password" value={password} onChange={e => setPassword(e.target.value)} style={field}/></label>
             <label>Confirm new password<input required minLength={8} type="password" value={confirm} onChange={e => setConfirm(e.target.value)} style={field}/></label>
             <button disabled={busy} style={{ padding: 12, border: 0, borderRadius: 9, background: '#2563eb', color: 'white', fontWeight: 600 }}>{busy ? 'Saving...' : 'Change password and continue'}</button>

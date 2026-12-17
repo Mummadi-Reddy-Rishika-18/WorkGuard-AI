@@ -62,7 +62,7 @@ class RequireApiTokenMiddleware:
         if path.startswith("/api/leaves/status/"):
             return method in ("POST", "PATCH")
         if path.startswith("/api/reports/"):
-            return method == "GET" and not any(x in path for x in ("payroll", "compliance", "risk-detection"))
+            return method == "GET" and any(x in path for x in ("attendance", "leaves"))
         if path.startswith("/api/inventory/") or path.startswith("/api/sales/"):
             return method in ("GET", "POST")
         if path in ("/api/dashboard/stats/", "/api/dashboard/analytics/"):

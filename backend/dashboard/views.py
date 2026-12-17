@@ -44,7 +44,8 @@ def dashboard_stats(request):
         return JsonResponse({
             'employees': {'total': total_employees, 'active': active_employees},
             'attendance': {'present_today': present_today, 'absent_today': absent_today},
-            'leaves': {'pending': 0},
+            'payroll': {'total_records': 0, 'pending': 0, 'paid': 0},
+            'compliance': {'valid': 0, 'expiring_soon': 0, 'expired': 0},
         })
 
     return JsonResponse({

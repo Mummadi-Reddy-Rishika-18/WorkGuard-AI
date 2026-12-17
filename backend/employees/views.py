@@ -25,7 +25,7 @@ def employee_list(request):
             'department': employee.department,
             'designation': employee.designation,
             'joining_date': employee.joining_date.isoformat() if employee.joining_date else '',
-            'monthly_salary': str(employee.monthly_salary),
+            'monthly_salary': str(employee.monthly_salary) if request.company_role == 'Owner' else None,
             'status': employee.status,
         })
 

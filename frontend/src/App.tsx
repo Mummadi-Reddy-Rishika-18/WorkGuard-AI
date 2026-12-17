@@ -1623,10 +1623,9 @@ async function handleLeaveDelete(leave: LeaveRequest) {
             <nav className="space-y-1">
               {navigation.filter(item => {
                 if (userRole === 'Employee') return item.name === 'Employee Portal'
-                if (item.name === 'Employee Portal') return false
-                if (item.name === 'Team Management' && !canAccessTeamManagement) return false
-                if (userRole === 'HR Manager' && ['AI Workforce Assistant', 'Workflow Builder', 'Record-Risk Detection'].includes(item.name)) return false
-                return true
+                if (userRole === 'Manager') return ['Dashboard', 'Employees', 'Attendance', 'Leave', 'Reports', 'Inventory', 'Sales & Billing'].includes(item.name)
+                if (userRole === 'Owner') return item.name !== 'Employee Portal'
+                return false
               }).map(item => {
                 const Icon = item.icon
 
@@ -1826,7 +1825,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       Welcome back!
                     </h1>
                     <p className="mt-1 text-sm text-gray-500">
-                      Here's your workforce overview for today.
+                      {userRole === 'Owner' ? 'Here is your complete business overview.' : 'Here is your operational team overview.'}
                     </p>
                   </div>
 
