@@ -9,6 +9,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from .models import Product, StockMovement, Supplier
+from accounts.permissions import audit_event
 
 
 def supplier_data(supplier):
@@ -22,7 +23,7 @@ def supplier_data(supplier):
     }
 
 
-def product_data(product):
+def product_data(product, include_cost=False):
     today = timezone.localdate()
     expiry_status = "No expiry date"
     if product.expiry_date:
@@ -41,7 +42,7 @@ def product_data(product):
         "unit": product.unit,
         "quantity": str(product.quantity),
         "reorder_level": str(product.reorder_level),
-        "cost_price": str(product.cost_price),
+        "cost_price": str(product.cost_price) if include_cost else None,
         "selling_price": str(product.selling_price),
         "is_low_stock": product.is_low_stock,
         "is_active": product.is_active,
@@ -59,7 +60,7 @@ def products(request):
         qs = Product.objects.filter(company=company, is_active=True).select_related("supplier")
         low_stock_count = qs.filter(quantity__lte=F("reorder_level")).count()
         return JsonResponse({
-            "products": [product_data(product) for product in qs],
+            "products": [product_data(product, include_cost=request.company_role == "Owner") for product in qs],
             "low_stock_count": low_stock_count,
             "expiry_alert_count": qs.filter(expiry_date__isnull=False, expiry_date__lte=timezone.localdate() + timedelta(days=30)).count(),
         })
@@ -85,7 +86,10 @@ def products(request):
             selling_price=Decimal(str(data.get("selling_price", 0))),
             expiry_date=expiry_date,
         )
-        return JsonResponse(product_data(product), status=201)
+        audit_event(request, "INVENTORY_PRODUCT_CREATED", "Product", product.pk, {"sku": product.sku, "name": product.name})
+        if request.company_role == "Owner":
+            audit_event(request, "INVENTORY_PRICE_SET", "Product", product.pk, {"cost_price": str(product.cost_price), "selling_price": str(product.selling_price)})
+        return JsonResponse(product_data(product, include_cost=request.company_role == "Owner"), status=201)
     except Supplier.DoesNotExist:
         return JsonResponse({"detail": "Supplier not found in this business."}, status=400)
     except (KeyError, ValueError, InvalidOperation, TypeError):
@@ -127,7 +131,8 @@ def stock_movement(request):
                 reference=data.get("reference", ""),
                 notes=data.get("notes", ""),
             )
-        return JsonResponse(product_data(product))
+        audit_event(request, "STOCK_MOVEMENT_RECORDED", "Product", product.pk, {"movement_type": kind, "quantity": str(qty), "new_quantity": str(product.quantity), "reference": data.get("reference", "")})
+        return JsonResponse(product_data(product, include_cost=request.company_role == "Owner"))
     except Product.DoesNotExist:
         return JsonResponse({"detail": "Product not found."}, status=404)
     except (KeyError, ValueError, InvalidOperation, TypeError):
@@ -154,6 +159,7 @@ def suppliers(request):
             email=str(data.get("email", "")).strip(),
             address=str(data.get("address", "")).strip(),
         )
+        audit_event(request, "INVENTORY_SUPPLIER_CREATED", "Supplier", item.pk, {"name": item.name})
         return JsonResponse(supplier_data(item), status=201)
     except IntegrityError:
         return JsonResponse({"detail": "A supplier with this name already exists."}, status=409)
