@@ -21,6 +21,8 @@ cd C:\Users\krche\WorkGuard-AI\backend
 python manage.py runserver
 ```
 
+$env:WORKGUARD_AI_SHARE_COMPANY_CONTEXT = "true"  # Optional: explicitly allow the provider to receive the authorized WorkGuard facts. Default is false.
+
 The PowerShell environment variables apply only to that terminal session. For a persistent local setup, use your private machine environment configuration and do not commit secrets.
 
 ## Other compatible providers
