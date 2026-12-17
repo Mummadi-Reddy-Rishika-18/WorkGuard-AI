@@ -146,7 +146,7 @@ class RequireApiTokenMiddleware:
         if path.startswith("/api/leaves/status/"):
             return method == "POST"
         if path.startswith("/api/leaves/delete/"):
-            return method == "POST"
+            return method in ("POST", "DELETE")
 
         if path in ("/api/dashboard/stats/", "/api/dashboard/analytics/"):
             return method == "GET"
