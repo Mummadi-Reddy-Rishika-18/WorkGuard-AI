@@ -263,6 +263,7 @@ function App() {
   const [currentUser, setCurrentUser] = useState<any>(null)
   const [canAccessTeamManagement, setCanAccessTeamManagement] = useState(false)
   const [enabledModules, setEnabledModules] = useState<string[]>(['workforce'])
+  const [modulePermissions, setModulePermissions] = useState<string[]>([])
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -348,6 +349,8 @@ function App() {
       const role = identity.role as 'Owner' | 'Manager' | 'Employee'
       setUserRole(role)
       setCurrentUser(identity)
+      setModulePermissions(identity.module_permissions || [])
+      setEnabledModules(identity.enabled_modules || ['workforce'])
       setCanAccessTeamManagement(role === 'Owner')
       if (role !== 'Employee') {
         try {
@@ -434,7 +437,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (userRole === 'Employee' && page !== 'Employee Portal') setPage('Employee Portal')
+    if (userRole === 'Employee' && page !== 'Employee Portal' && !(page === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) && !(page === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))) setPage('Employee Portal')
     if (userRole && userRole !== 'Employee' && page === 'Employee Portal') setPage('Dashboard')
   }, [userRole, page])
 
@@ -1616,8 +1619,8 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
             <nav className="space-y-1">
               {navigation.filter(item => {
-                if (userRole === 'Employee') return ['Employee Portal', 'AI Workforce Assistant'].includes(item.name)
-                if (userRole === 'Manager') return ['Dashboard', 'HR Analytics', 'Employees', 'Attendance', 'Leave', 'Reports', 'AI Workforce Assistant'].includes(item.name)
+                if (userRole === 'Employee') return ['Employee Portal', 'AI Workforce Assistant'].includes(item.name) || (item.name === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) || (item.name === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))
+                if (userRole === 'Manager') return ['Dashboard', 'HR Analytics', 'Employees', 'Attendance', 'Leave', 'Reports', 'AI Workforce Assistant'].includes(item.name) || (item.name === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) || (item.name === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))
                 if (userRole === 'Owner') return item.name !== 'Employee Portal'
                 return false
               }).map(item => {
@@ -3531,7 +3534,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
           </div>
             {page === 'Workflow Builder' && <WorkflowBuilder />}
             {page === 'Team Management' && canAccessTeamManagement && <TeamManagement />}
-            {(['Inventory', 'Sales & Billing', 'Business Settings'] as Page[]).includes(page) && (page === 'Business Settings' || (page === 'Inventory' && enabledModules.includes('inventory')) || (page === 'Sales & Billing' && enabledModules.includes('sales'))) && userRole !== 'Employee' && <BusinessWorkspace page={page as 'Inventory' | 'Sales & Billing' | 'Business Settings'} role={userRole} onModulesChange={(modules) => {
+            {(['Inventory', 'Sales & Billing', 'Business Settings'] as Page[]).includes(page) && (page === 'Business Settings' ? userRole === 'Owner' : (page === 'Inventory' && enabledModules.includes('inventory') && (userRole === 'Owner' || modulePermissions.includes('inventory.view'))) || (page === 'Sales & Billing' && enabledModules.includes('sales') && (userRole === 'Owner' || modulePermissions.includes('sales.view')))) && <BusinessWorkspace page={page as 'Inventory' | 'Sales & Billing' | 'Business Settings'} role={userRole} permissions={modulePermissions} onModulesChange={(modules) => {
               setEnabledModules(modules)
               if (page === 'Inventory' && !modules.includes('inventory')) setPage('Dashboard')
               if (page === 'Sales & Billing' && !modules.includes('sales')) setPage('Dashboard')
