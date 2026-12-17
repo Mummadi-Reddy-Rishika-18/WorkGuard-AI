@@ -1,5 +1,6 @@
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -305,13 +306,13 @@ class RoleAccessTests(TestCase):
             employee=self.assigned_employee,
             month=today.month,
             year=today.year,
-            basic_salary="25000.00",
+            basic_salary=Decimal("25000.00"),
         )
         Payroll.objects.create(
             employee=self.unassigned_employee,
             month=today.month,
             year=today.year,
-            basic_salary="30000.00",
+            basic_salary=Decimal("30000.00"),
         )
         ComplianceDocument.objects.create(
             employee=self.assigned_employee,
