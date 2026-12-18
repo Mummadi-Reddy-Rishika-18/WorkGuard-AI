@@ -9,7 +9,11 @@ import {
 
 type Mode = 'login' | 'register' | 'forgot' | 'reset'
 
-const API = '/api/auth'
+const API_BASE = (
+  import.meta.env.VITE_API_URL || '/api'
+).replace(/\/+$/, '')
+
+const API = `${API_BASE}/auth`
 
 const field: CSSProperties = {
   width: '100%',
@@ -85,7 +89,7 @@ export default function AuthGate({
 
       try {
         const response = await fetch(
-          '/api/me/',
+          `${API_BASE}/me/`,
           {
             method: 'GET',
             headers: {
