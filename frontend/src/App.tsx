@@ -148,7 +148,7 @@ type Page =
   | 'Inventory'
   | 'Sales & Billing'
   | 'Business Settings'
-const API = '/api'
+const API = import.meta.env.VITE_API_URL || '/api'
 async function apiFetch(
   url: RequestInfo | URL,
   options: RequestInit = {}
