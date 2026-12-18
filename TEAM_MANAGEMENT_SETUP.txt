@@ -1,0 +1,31 @@
+WORKGUARD AI - TEAM MANAGEMENT PATCH
+
+1. BACK UP the current project folder and database first. Do not delete db.sqlite3.
+2. Copy the files in this patch into the matching paths in your project, replacing only the listed files:
+   backend/accounts/team_views.py (new)
+   backend/accounts/urls.py (replace)
+   frontend/src/TeamManagement.tsx (new)
+   frontend/src/App.tsx (replace)
+3. Keep the backend running with DJANGO_DEBUG=True for local development.
+4. In backend PowerShell:
+   .\venv\Scripts\Activate.ps1
+   python manage.py check
+   python manage.py showmigrations accounts
+   python manage.py migrate   (only if 0003_companymembership is not yet marked [X])
+   python manage.py runserver
+5. In frontend PowerShell:
+   npm run dev
+6. Log in as existing Admin, open Team Management.
+
+Account creation rules implemented:
+- Admin can create HR Manager and Employee accounts.
+- HR Manager can create Employee accounts only.
+- Employee account must match an existing employee record's email and Employee ID.
+- New account password is shown once to the creating manager.
+- Team list and create endpoint are company-scoped and role-checked.
+
+Important limitations before production/submission claims:
+- This patch adds Team Management account creation/listing. It does NOT yet implement all Employee self-service page restrictions, per-module HR role permissions, membership-to-employee foreign-key linkage, or comprehensive cross-company security tests.
+- Existing model managers scope employee-related records by company, but every API endpoint still needs a role audit.
+- The one-time password is displayed to the creator. Share it securely and do not commit screenshots containing it.
+- No database file is included or modified by this patch.

@@ -6,6 +6,7 @@ from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
 from django.db import IntegrityError
+from django.db.models import Q
 
 from employees.models import Employee
 from .models import Payroll
@@ -24,16 +25,50 @@ def owner_only(request):
 
 def owner_required_response(request):
     if not owner_only(request):
-        return error_response('Only the business Owner can manage company payroll.', 403)
+        return error_response(
+            'Only the business Owner can manage company payroll.',
+            403
+        )
     return None
+
+
+def get_company_employee(request, employee_identifier):
+    """
+    Find an employee using either:
+    1. Employee code (WG003)
+    2. Database primary key (7)
+
+    The employee must belong to the current company.
+    """
+    if employee_identifier is None:
+        return None
+
+    identifier = str(employee_identifier).strip()
+
+    if not identifier:
+        return None
+
+    employee_filter = Q(employee_id=identifier)
+
+    if identifier.isdigit():
+        employee_filter |= Q(pk=int(identifier))
+
+    return Employee.objects.filter(
+        company=request.company
+    ).filter(employee_filter).first()
 
 
 def parse_salary(value, field_name):
     try:
         amount = Decimal(str(value))
+
         if not amount.is_finite() or amount < 0:
-            raise ValueError(f'{field_name} must be a non-negative number')
+            raise ValueError(
+                f'{field_name} must be a non-negative number'
+            )
+
         return amount
+
     except (InvalidOperation, TypeError):
         raise ValueError(f'Invalid {field_name}')
 
@@ -46,21 +81,25 @@ def validate_month_year(month, year):
         raise ValueError('Month must be between 1 and 12')
 
     if year < 2000 or year > 2100:
-        raise ValueError('Enter a valid year between 2000 and 2100')
+        raise ValueError(
+            'Enter a valid year between 2000 and 2100'
+        )
 
     return month, year
 
 
 def payroll_list(request):
     denied = owner_required_response(request)
+
     if denied:
         return denied
+
     if request.method != 'GET':
         return error_response('Only GET allowed', 405)
 
     records = Payroll.objects.select_related('employee').filter(
         employee__company=request.company
-    )
+    ).order_by('-year', '-month', '-id')
 
     data = []
 
@@ -84,10 +123,12 @@ def payroll_list(request):
 
 def my_payroll_list(request):
     """Return payslips belonging only to the authenticated employee."""
+
     if request.method != 'GET':
         return error_response('Only GET allowed', 405)
 
     employee = getattr(request, 'employee', None)
+
     if employee is None:
         return error_response('Employee account required', 403)
 
@@ -115,8 +156,10 @@ def my_payroll_list(request):
 @csrf_exempt
 def payroll_create(request):
     denied = owner_required_response(request)
+
     if denied:
         return denied
+
     if request.method != 'POST':
         return error_response('Only POST allowed', 405)
 
@@ -124,13 +167,15 @@ def payroll_create(request):
         body = json.loads(request.body)
 
         employee_id = body.get('employee_id')
+
         if not employee_id:
             return error_response('Employee ID is required')
 
-        employee = Employee.objects.filter(
-            company=request.company,
-            employee_id=employee_id
-        ).first()
+        # Supports both employee code and database ID.
+        employee = get_company_employee(
+            request,
+            employee_id
+        )
 
         if not employee:
             return error_response('Employee not found', 404)
@@ -188,14 +233,18 @@ def payroll_create(request):
 @csrf_exempt
 def payroll_update(request, payroll_id):
     denied = owner_required_response(request)
+
     if denied:
         return denied
+
     if request.method != 'PUT':
         return error_response('Only PUT allowed', 405)
 
     payroll = get_object_or_404(
-        Payroll.objects.filter(employee__company=request.company),
-        id=payroll_id,
+        Payroll.objects.filter(
+            employee__company=request.company
+        ),
+        id=payroll_id
     )
 
     if payroll.status == 'Paid':
@@ -207,10 +256,10 @@ def payroll_update(request, payroll_id):
         body = json.loads(request.body)
 
         if 'employee_id' in body:
-            employee = Employee.objects.filter(
-                company=request.company,
-                employee_id=body['employee_id']
-            ).first()
+            employee = get_company_employee(
+                request,
+                body['employee_id']
+            )
 
             if not employee:
                 return error_response('Employee not found', 404)
@@ -221,18 +270,28 @@ def payroll_update(request, payroll_id):
         year = body.get('year', payroll.year)
 
         payroll.month, payroll.year = validate_month_year(
-            month, year
+            month,
+            year
         )
 
-        for field in ['basic_salary', 'allowances', 'deductions']:
+        for field in [
+            'basic_salary',
+            'allowances',
+            'deductions'
+        ]:
             if field in body:
                 setattr(
                     payroll,
                     field,
-                    parse_salary(body[field], field.replace('_', ' ').title())
+                    parse_salary(
+                        body[field],
+                        field.replace('_', ' ').title()
+                    )
                 )
 
-        if payroll.deductions > payroll.basic_salary + payroll.allowances:
+        if payroll.deductions > (
+            payroll.basic_salary + payroll.allowances
+        ):
             return error_response(
                 'Deductions cannot exceed basic salary plus allowances'
             )
@@ -256,18 +315,24 @@ def payroll_update(request, payroll_id):
 @csrf_exempt
 def payroll_mark_paid(request, payroll_id):
     denied = owner_required_response(request)
+
     if denied:
         return denied
+
     if request.method != 'POST':
         return error_response('Only POST allowed', 405)
 
     payroll = get_object_or_404(
-        Payroll.objects.filter(employee__company=request.company),
-        id=payroll_id,
+        Payroll.objects.filter(
+            employee__company=request.company
+        ),
+        id=payroll_id
     )
 
     if payroll.status == 'Paid':
-        return error_response('Payroll is already marked as paid')
+        return error_response(
+            'Payroll is already marked as paid'
+        )
 
     payroll.status = 'Paid'
     payroll.save()
@@ -280,14 +345,18 @@ def payroll_mark_paid(request, payroll_id):
 @csrf_exempt
 def payroll_delete(request, payroll_id):
     denied = owner_required_response(request)
+
     if denied:
         return denied
+
     if request.method != 'DELETE':
         return error_response('Only DELETE allowed', 405)
 
     payroll = get_object_or_404(
-        Payroll.objects.filter(employee__company=request.company),
-        id=payroll_id,
+        Payroll.objects.filter(
+            employee__company=request.company
+        ),
+        id=payroll_id
     )
 
     payroll.delete()
@@ -303,25 +372,42 @@ def payroll_salary_slip(request, payroll_id):
             employee__company=request.company
         ),
         id=payroll_id,
-        **({'employee': request.employee} if request.company_role == 'Employee' else {})
+        **(
+            {'employee': request.employee}
+            if request.company_role == 'Employee'
+            else {}
+        )
     )
 
-    response = HttpResponse(content_type='application/pdf')
+    response = HttpResponse(
+        content_type='application/pdf'
+    )
+
     response['Content-Disposition'] = (
-        f'attachment; filename="salary_slip_{payroll.employee.employee_id}_'
+        f'attachment; filename="salary_slip_'
+        f'{payroll.employee.employee_id}_'
         f'{payroll.month}_{payroll.year}.pdf"'
     )
 
     pdf = canvas.Canvas(response, pagesize=A4)
+
     width, height = A4
 
     pdf.setTitle('WorkGuard AI Salary Slip')
 
     pdf.setFont('Helvetica-Bold', 20)
-    pdf.drawString(50, height - 60, 'WORKGUARD AI')
+    pdf.drawString(
+        50,
+        height - 60,
+        'WORKGUARD AI'
+    )
 
     pdf.setFont('Helvetica-Bold', 15)
-    pdf.drawString(50, height - 100, 'SALARY SLIP')
+    pdf.drawString(
+        50,
+        height - 100,
+        'SALARY SLIP'
+    )
 
     pdf.setFont('Helvetica', 11)
 
@@ -337,14 +423,24 @@ def payroll_salary_slip(request, payroll_id):
     ]
 
     for label, value in details:
-        pdf.drawString(50, y, f'{label}: {value}')
+        pdf.drawString(
+            50,
+            y,
+            f'{label}: {value}'
+        )
         y -= 25
 
     y -= 15
+
     pdf.setFont('Helvetica-Bold', 12)
-    pdf.drawString(50, y, 'SALARY BREAKDOWN')
+    pdf.drawString(
+        50,
+        y,
+        'SALARY BREAKDOWN'
+    )
 
     y -= 30
+
     pdf.setFont('Helvetica', 11)
 
     amounts = [
@@ -355,15 +451,34 @@ def payroll_salary_slip(request, payroll_id):
 
     for label, amount in amounts:
         pdf.drawString(50, y, label)
-        pdf.drawRightString(width - 50, y, f'INR {amount:,.2f}')
+
+        pdf.drawRightString(
+            width - 50,
+            y,
+            f'INR {amount:,.2f}'
+        )
+
         y -= 25
 
     y -= 10
-    pdf.line(50, y, width - 50, y)
+
+    pdf.line(
+        50,
+        y,
+        width - 50,
+        y
+    )
+
     y -= 30
 
     pdf.setFont('Helvetica-Bold', 14)
-    pdf.drawString(50, y, 'NET SALARY')
+
+    pdf.drawString(
+        50,
+        y,
+        'NET SALARY'
+    )
+
     pdf.drawRightString(
         width - 50,
         y,
@@ -371,8 +486,14 @@ def payroll_salary_slip(request, payroll_id):
     )
 
     y -= 60
+
     pdf.setFont('Helvetica-Oblique', 9)
-    pdf.drawString(50, y, 'Generated by WorkGuard AI')
+
+    pdf.drawString(
+        50,
+        y,
+        'Generated by WorkGuard AI'
+    )
 
     pdf.save()
 

@@ -1,45 +1,43 @@
-venv/
-node_modules/
-dist/
+﻿# Python
 __pycache__/
-*.pyc
-db.sqlite3
+*.py[cod]
+*.pyo
+venv/
+.venv/
+env/
+
+# Django
+*.log
+staticfiles/
+media/
 .env
 .env.*
 !.env.example
-media/
-.git/
-WorkGuard-AI.zip
 
-# Python
-__pycache__/
-*.py[cod]
-venv/
-.venv/
-.env
-.env.*
+# Database
+*.sqlite3
+*.db
 
-# Django private files
-backend/db.sqlite3
-backend/db_*.sqlite3
-backend/media/
-backend/staticfiles/
+# Node
+node_modules/
+dist/
+.vite/
 
-# Backups and archives
+# Secrets and backups
+*secret*
+*password*
+*token*
 *.zip
-multicompany_review/
-PHASE1-INSTALL.txt
+*.bak
 
-# Frontend
-frontend/node_modules/
-frontend/dist/
-
-# Environment files
+# IDE and OS
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db
-backend/backups/
-# Local databases and database exports (never commit employee or company records)
-*.sqlite
-*.sqlite3
-*.sqlite3.*
-*.db
+
+# Local diagnostic files - do not upload
+role-diagnostic*.txt
+role-final-source.txt
+role-missing-views.txt
+erskrcheWorkGuard-AI
