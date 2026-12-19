@@ -241,6 +241,63 @@ def register(request):
 
 
 # --------------------------------------------------
+# RESEND VERIFICATION EMAIL
+# --------------------------------------------------
+
+@csrf_exempt
+@require_POST
+def resend_verification_email(request):
+    data = read_payload(request)
+
+    if data is None:
+        return JsonResponse({"detail": "Invalid request data."}, status=400)
+
+    email = str(data.get("email", "")).strip().lower()
+    if not email or "@" not in email:
+        return JsonResponse({"detail": "Enter a valid email address."}, status=400)
+
+    # Always return a generic response to avoid revealing registered accounts.
+    generic_message = (
+        "If this account exists and still needs verification, "
+        "a new verification email has been sent."
+    )
+
+    user = User.objects.filter(email__iexact=email, is_active=True).first()
+    if user is None:
+        return JsonResponse({"message": generic_message})
+
+    profile, _ = AccountProfile.objects.get_or_create(user=user)
+    if profile.email_verified:
+        return JsonResponse({"message": generic_message})
+
+    try:
+        uid = get_uid(user)
+        verification_token = signing.dumps(
+            {"uid": user.pk, "email": user.email},
+            salt=SALT,
+        )
+        link = action_link("verify", uid, verification_token)
+
+        send_action_email(
+            "Verify your WorkGuard AI email",
+            (
+                "Please verify your WorkGuard AI email using this link:\\n\\n"
+                f"{link}\\n\\n"
+                "This verification link expires in 24 hours."
+            ),
+            user.email,
+        )
+    except Exception:
+        logger.exception("Resend verification email failed.")
+        return JsonResponse(
+            {"detail": "Unable to send the verification email right now. Please try again later."},
+            status=503,
+        )
+
+    return JsonResponse({"message": generic_message})
+
+
+# --------------------------------------------------
 # VERIFY EMAIL
 # --------------------------------------------------
 
