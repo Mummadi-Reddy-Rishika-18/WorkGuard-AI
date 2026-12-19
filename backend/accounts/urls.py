@@ -5,6 +5,7 @@ urlpatterns = [
     path("team/", team_views.team_members, name="team-members"),
     path("team/assignments/", team_views.manager_assignments, name="manager-assignments"),
     path("team/<int:membership_id>/status/", team_views.set_member_status, name="team-member-status"),
+    path("team/<int:membership_id>/set-password/", team_views.set_member_password, name="team-member-set-password"),
     path("team/<int:membership_id>/permissions/", team_views.set_member_module_permissions, name="team-member-permissions"),
     path("audit-logs/", team_views.audit_logs, name="audit-logs"),
     path("business-settings/", business_views.business_settings, name="business-settings"),
