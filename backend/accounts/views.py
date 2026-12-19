@@ -281,8 +281,8 @@ def resend_verification_email(request):
         send_action_email(
             "Verify your WorkGuard AI email",
             (
-                "Please verify your WorkGuard AI email using this link:\\n\\n"
-                f"{link}\\n\\n"
+                "Please verify your WorkGuard AI email using this link:\n\n"
+                f"{link}\n\n"
                 "This verification link expires in 24 hours."
             ),
             user.email,
