@@ -103,6 +103,46 @@ def set_member_status(request, membership_id):
     return JsonResponse({"message": "Account enabled successfully." if active else "Account disabled successfully.", "active": active})
 
 @csrf_exempt
+@require_http_methods(["POST"])
+def set_member_password(request, membership_id):
+    company, role = _company_role(request)
+    if company is None or role != CompanyMembership.ROLE_OWNER:
+        return JsonResponse({"detail": "Only the Owner can set team account passwords."}, status=403)
+    try:
+        data = json.loads(request.body or b"{}")
+        password = str(data.get("password", ""))
+    except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+        return JsonResponse({"detail": "Send a valid JSON password."}, status=400)
+    if not password:
+        return JsonResponse({"detail": "Enter a password."}, status=400)
+    member = CompanyMembership.objects.select_related("user").filter(
+        pk=membership_id, company=company
+    ).first()
+    if member is None:
+        return JsonResponse({"detail": "Team member not found."}, status=404)
+    if member.role == CompanyMembership.ROLE_OWNER or member.user_id == company.owner_id:
+        return JsonResponse({"detail": "The Owner password cannot be changed here."}, status=400)
+    from django.contrib.auth.password_validation import validate_password
+    try:
+        validate_password(password, user=member.user)
+    except ValidationError as exc:
+        return JsonResponse({"detail": " ".join(exc.messages)}, status=400)
+    member.user.set_password(password)
+    member.user.save(update_fields=["password"])
+    profile, _ = AccountProfile.objects.get_or_create(user=member.user)
+    profile.must_change_password = True
+    profile.save(update_fields=["must_change_password"])
+    Token.objects.filter(user=member.user).delete()
+    audit_event(request, "TEAM_PASSWORD_RESET", "CompanyMembership", member.pk, {
+        "member_email": member.user.email,
+        "changed_by_owner": True,
+    })
+    return JsonResponse({
+        "message": "Password set successfully. The team member must change it after their next login."
+    })
+
+
+@csrf_exempt
 @require_http_methods(["GET", "POST"])
 def manager_assignments(request):
     company, role = _company_role(request)
