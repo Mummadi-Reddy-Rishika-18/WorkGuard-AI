@@ -75,7 +75,7 @@ type ApiResult = {
   [key: string]: unknown
 }
 
-const API = '/api'
+const API = import.meta.env.VITE_API_URL || '/api'
 const STORAGE_KEY = 'workguard_visual_workflow_v1'
 
 const stepCatalog: Record<StepKind, Omit<WorkflowData, 'status'>> = {
