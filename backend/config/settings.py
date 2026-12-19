@@ -149,7 +149,50 @@ USE_TZ = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# -------import os
+from pathlib import Path
+
+import dj_database_url
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
 # --------------------------------------------------
+# SECURITY
+# --------------------------------------------------
+
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() == "true"
+
+if not SECRET_KEY:
+    raise ValueError("DJANGO_SECRET_KEY environment variable is missing.")
+
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get(
+        "DJANGO_ALLOWED_HOSTS",
+        "localhost,127.0.0.1,workguard-ai.onrender.com",
+    ).split(",")
+    if host.strip()
+]
+
+# --------------------------------------------------
+# APPLICATIONS
+# --------------------------------------------------
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "rest_framework",
+    "rest_framework.authtoken",
+    "corsheaders",
+
+
+
+Your download's being scanned. We'll let you know if there's an issue.-------------------------------------------
 # STATIC FILES
 # --------------------------------------------------
 

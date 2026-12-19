@@ -7,7 +7,9 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core import signing
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
+from email.utils import parseaddr
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 from django.core.signing import BadSignature, SignatureExpired
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
@@ -56,13 +58,58 @@ def get_uid(user):
 
 
 def send_action_email(subject, message, email):
-    return send_mail(
-        subject,
-        message,
-        settings.DEFAULT_FROM_EMAIL,
-        [email],
-        fail_silently=False,
+    """
+    Send transactional email through Brevo's HTTP API.
+
+    Render free instances may not allow outbound SMTP connections.
+    Brevo's HTTPS API uses port 443 instead.
+    """
+    api_key = getattr(settings, "BREVO_API_KEY", "").strip()
+
+    if not api_key:
+        raise RuntimeError("BREVO_API_KEY is not configured.")
+
+    sender_email = parseaddr(settings.DEFAULT_FROM_EMAIL)[1]
+    if not sender_email:
+        raise RuntimeError("DEFAULT_FROM_EMAIL is not a valid email address.")
+
+    payload = {
+        "sender": {
+            "name": "WorkGuard AI",
+            "email": sender_email,
+        },
+        "to": [{"email": email}],
+        "subject": subject,
+        "textContent": message,
+    }
+
+    request = Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "accept": "application/json",
+            "api-key": api_key,
+            "content-type": "application/json",
+        },
+        method="POST",
     )
+
+    try:
+        with urlopen(request, timeout=20) as response:
+            response_body = response.read().decode("utf-8", errors="replace")
+            logger.info("Brevo accepted email. HTTP status: %s", response.status)
+            return response_body
+    except HTTPError as exc:
+        error_body = exc.read().decode("utf-8", errors="replace")
+        logger.error(
+            "Brevo API returned HTTP %s: %s",
+            exc.code,
+            error_body,
+        )
+        raise
+    except URLError:
+        logger.exception("Unable to connect to the Brevo API.")
+        raise
 
 
 # --------------------------------------------------
