@@ -8,7 +8,7 @@ urlpatterns = [
     path("team/<int:membership_id>/permissions/", team_views.set_member_module_permissions, name="team-member-permissions"),
     path("audit-logs/", team_views.audit_logs, name="audit-logs"),
     path("business-settings/", business_views.business_settings, name="business-settings"),
-    path("register/", views.register), path("verify-email/", views.verify_email),
+    path("register/", views.register), path("resend-verification/", views.resend_verification_email), path("verify-email/", views.verify_email),
     path("login/", views.login), path("logout/", views.logout),
     path("change-password/", views.change_password, name="change-password"),
     path("password-reset/", views.password_reset_request),
