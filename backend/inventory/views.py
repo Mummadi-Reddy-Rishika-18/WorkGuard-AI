@@ -126,7 +126,7 @@ def stock_movement(request):
     try:
         data = json.loads(request.body or "{}")
         with transaction.atomic():
-            product = Product.objects.select_for_update().select_related("supplier").get(
+            product = Product.objects.select_for_update(of=("self",)).select_related("supplier").get(
                 pk=data["product_id"], company=request.company, is_active=True
             )
             qty = Decimal(str(data["quantity"]))
@@ -196,7 +196,7 @@ def update_product(request, product_id):
     try:
         data = json.loads(request.body or "{}")
         with transaction.atomic():
-            product = Product.objects.select_for_update().select_related("supplier").get(
+            product = Product.objects.select_for_update(of=("self",)).select_related("supplier").get(
                 pk=product_id, company=request.company
             )
             price_fields = {"cost_price", "selling_price"}
