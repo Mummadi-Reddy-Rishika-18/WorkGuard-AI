@@ -6,6 +6,8 @@ import {
   type FormEvent,
 } from 'react'
 
+const API = import.meta.env.VITE_API_URL || '/api'
+
 type Member = {
   id: number
   name: string
@@ -55,7 +57,7 @@ export default function TeamManagement() {
     async (method: string, body?: unknown) => {
       const token = sessionStorage.getItem('workguard_token') || ''
 
-      const route = body && typeof body === 'object' && '__path' in body ? `/api/auth/team/${(body as any).__path}/status/` : '/api/auth/team/'
+      const route = body && typeof body === 'object' && '__path' in body ? `${API}/auth/team/${(body as any).__path}/status/` : `${API}/auth/team/`
       const payload = body && typeof body === 'object' && '__path' in body ? { active: (body as any).active } : body
       const response = await fetch(route, {
         method,
@@ -111,7 +113,7 @@ export default function TeamManagement() {
 
   const loadAssignments = useCallback(async () => {
     const token = sessionStorage.getItem('workguard_token') || ''
-    const response = await fetch('/api/auth/team/assignments/', {
+    const response = await fetch(`${API}/auth/team/assignments/`, {
       headers: { Authorization: `Token ${token}` },
     })
     const data = await response.json().catch(() => ({}))
@@ -129,7 +131,7 @@ export default function TeamManagement() {
     const token = sessionStorage.getItem('workguard_token') || ''
     const params = new URLSearchParams({ limit: '500' })
     Object.entries(filters).forEach(([key, value]) => { if (value.trim()) params.set(key, value.trim()) })
-    const response = await fetch('/api/auth/audit-logs/?' + params.toString(), { headers: { Authorization: 'Token ' + token } })
+    const response = await fetch(`${API}/auth/audit-logs/?` + params.toString(), { headers: { Authorization: 'Token ' + token } })
     const data = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(data.detail || 'Unable to load audit logs.')
     setAuditLogs(data.logs || [])
@@ -145,7 +147,7 @@ export default function TeamManagement() {
     const token = sessionStorage.getItem('workguard_token') || ''
     setAssignmentError('')
     try {
-      const response = await fetch('/api/auth/team/assignments/', {
+      const response = await fetch(`${API}/auth/team/assignments/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Token ${token}` },
         body: JSON.stringify({ employee_id: employeeId, manager_id: managerId || null }),
@@ -158,7 +160,6 @@ export default function TeamManagement() {
       setAssignmentError(error instanceof Error ? error.message : 'Unable to assign employee.')
     }
   }
-
   const isOwner = currentRole === 'Owner'
   const modulePermissionOptions = [
     { key: 'inventory.view', label: 'View inventory and stock' },
@@ -179,7 +180,7 @@ export default function TeamManagement() {
     setError('')
     try {
       const token = sessionStorage.getItem('workguard_token') || ''
-      const response = await fetch('/api/auth/team/' + member.id + '/permissions/', {
+      const response = await fetch(`${API}/auth/team/` + member.id + '/permissions/', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: 'Token ' + token },
         body: JSON.stringify({ permissions: Array.from(permissions) }),
@@ -317,8 +318,7 @@ export default function TeamManagement() {
       )}
 
       {/* Create account form */}
-      {canManageTeam && (
-        <form
+      {canManageTeam && (        <form
           onSubmit={submit}
           className="grid gap-3 rounded-xl border bg-white p-5 md:grid-cols-2"
         >
@@ -477,8 +477,7 @@ export default function TeamManagement() {
             onClick={() => void load()}
             disabled={loading}
             className="rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50"
-          >
-            {loading ? 'Loading...' : 'Refresh'}
+          >            {loading ? 'Loading...' : 'Refresh'}
           </button>
         </div>
 
