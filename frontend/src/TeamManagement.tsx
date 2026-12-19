@@ -240,6 +240,27 @@ export default function TeamManagement() {
     }
   }
 
+  async function setMemberPassword(member: Member) {
+    const password = window.prompt('Set a temporary password for ' + member.name + '. They must change it after login.')
+    if (password === null) return
+    if (!password.trim()) { setError('Password cannot be empty.'); return }
+    const confirmation = window.prompt('Re-enter the temporary password to confirm.')
+    if (confirmation === null) return
+    if (password !== confirmation) { setError('The passwords do not match.'); return }
+    setError('')
+    setMessage('')
+    try {
+      const token = sessionStorage.getItem('workguard_token') || ''
+      const response = await fetch(`${API}/auth/team/${member.id}/set-password/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Token ${token}` },
+        body: JSON.stringify({ password }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.detail || 'Unable to set account password.')
+      setMessage(data.message || 'Password set successfully.')
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to set account password.') }
+  }
   async function copyPassword() {
     try {
       await navigator.clipboard.writeText(temporaryPassword)
@@ -536,7 +557,7 @@ export default function TeamManagement() {
                       </span>
                     </td>
                     {isOwner && <td className="p-3 min-w-64"><details><summary className="cursor-pointer text-blue-700">{(member.module_permissions || []).length} permission(s) assigned</summary><div className="mt-2 space-y-2 rounded-lg border bg-gray-50 p-3">{modulePermissionOptions.map(option => <label key={option.key} className="flex items-start gap-2 text-xs"><input type="checkbox" checked={(member.module_permissions || []).includes(option.key)} onChange={event => void togglePermission(member, option.key, event.target.checked)} className="mt-0.5"/><span>{option.label}</span></label>)}</div></details></td>}
-                    {isOwner && <td className="p-3"><button type="button" onClick={async () => { try { await request('POST', { active: !member.active, __path: member.id }); await load() } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update account.') } }} className="rounded border px-2 py-1 text-xs">{member.active ? 'Disable' : 'Enable'}</button></td>}
+                    {isOwner && <td className="p-3"><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void setMemberPassword(member)} className="rounded border border-blue-300 px-2 py-1 text-xs text-blue-700">Set password</button><button type="button" onClick={async () => { try { await request('POST', { active: !member.active, __path: member.id }); await load() } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update account.') } }} className="rounded border px-2 py-1 text-xs">{member.active ? 'Disable' : 'Enable'}</button></div></td>}
 
                   </tr>
                 ))}
