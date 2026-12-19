@@ -11,7 +11,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # --------------------------------------------------
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
-
 DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() == "true"
 
 if not SECRET_KEY:
@@ -37,11 +36,9 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-
     "rest_framework",
     "rest_framework.authtoken",
     "corsheaders",
-
     "accounts",
     "dashboard",
     "employees",
@@ -143,56 +140,12 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Kolkata"
-
 USE_I18N = True
 USE_TZ = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# -------import os
-from pathlib import Path
-
-import dj_database_url
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-
 # --------------------------------------------------
-# SECURITY
-# --------------------------------------------------
-
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
-DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() == "true"
-
-if not SECRET_KEY:
-    raise ValueError("DJANGO_SECRET_KEY environment variable is missing.")
-
-ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.environ.get(
-        "DJANGO_ALLOWED_HOSTS",
-        "localhost,127.0.0.1,workguard-ai.onrender.com",
-    ).split(",")
-    if host.strip()
-]
-
-# --------------------------------------------------
-# APPLICATIONS
-# --------------------------------------------------
-
-INSTALLED_APPS = [
-    "django.contrib.admin",
-    "django.contrib.auth",
-    "django.contrib.contenttypes",
-    "django.contrib.sessions",
-    "django.contrib.messages",
-    "django.contrib.staticfiles",
-    "rest_framework",
-    "rest_framework.authtoken",
-    "corsheaders",
-
-
-
-Your download's being scanned. We'll let you know if there's an issue.-------------------------------------------
 # STATIC FILES
 # --------------------------------------------------
 
@@ -217,7 +170,7 @@ FRONTEND_URL = os.environ.get(
     (
         "http://localhost:5173"
         if DEBUG
-        else "https://workguard-ai-ha8bux6926ymmmq6rlqqpc.streamlit.app"
+        else "https://work-guard-ai-one.vercel.app"
     ),
 ).strip().rstrip("/")
 
@@ -225,7 +178,7 @@ CORS_ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
         "CORS_ALLOWED_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173",
+        "http://localhost:5173,http://127.0.0.1:5173,https://work-guard-ai-one.vercel.app",
     ).split(",")
     if origin.strip()
 ]
@@ -234,36 +187,23 @@ CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
         "CSRF_TRUSTED_ORIGINS",
-        "",
+        "https://work-guard-ai-one.vercel.app",
     ).split(",")
     if origin.strip()
 ]
 
 # --------------------------------------------------
-# EMAIL CONFIGURATION
+# EMAIL CONFIGURATION - BREVO HTTP API
 # --------------------------------------------------
 
-EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com")
-EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
-
-EMAIL_USE_TLS = (
-    os.environ.get("EMAIL_USE_TLS", "True").lower() == "true"
-)
-
-EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-
-EMAIL_TIMEOUT = 20
-
-if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
-    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-else:
-    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
 
 DEFAULT_FROM_EMAIL = os.environ.get(
     "DEFAULT_FROM_EMAIL",
-    EMAIL_HOST_USER or "WorkGuard AI <no-reply@workguard.local>",
-)
+    "no-reply@workguard.local",
+).strip()
+
+EMAIL_TIMEOUT = 20
 
 # --------------------------------------------------
 # MEDIA
@@ -280,7 +220,9 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_SSL_REDIRECT = os.environ.get("DJANGO_SECURE_SSL_REDIRECT", "True").lower() == "true"
+    SECURE_SSL_REDIRECT = (
+        os.environ.get("DJANGO_SECURE_SSL_REDIRECT", "True").lower() == "true"
+    )
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
 
@@ -360,14 +302,25 @@ ANALYTICS_ENABLED = (
     os.environ.get("ANALYTICS_ENABLED", "False").lower() == "true"
 )
 
+# --------------------------------------------------
+# WORKGUARD AI
+# --------------------------------------------------
 
-# Optional server-side generative assistant (never expose this key to Vite).
 WORKGUARD_AI_API_KEY = os.environ.get("WORKGUARD_AI_API_KEY", "")
+
 WORKGUARD_AI_BASE_URL = os.environ.get(
-    "WORKGUARD_AI_BASE_URL", "https://api.openai.com/v1"
+    "WORKGUARD_AI_BASE_URL",
+    "https://api.openai.com/v1",
 )
-WORKGUARD_AI_MODEL = os.environ.get("WORKGUARD_AI_MODEL", "gpt-4o-mini")
-WORKGUARD_AI_TIMEOUT = float(os.environ.get("WORKGUARD_AI_TIMEOUT", "18"))
+
+WORKGUARD_AI_MODEL = os.environ.get(
+    "WORKGUARD_AI_MODEL",
+    "gpt-4o-mini",
+)
+
+WORKGUARD_AI_TIMEOUT = float(
+    os.environ.get("WORKGUARD_AI_TIMEOUT", "18")
+)
 
 WORKGUARD_AI_SHARE_COMPANY_CONTEXT = (
     os.environ.get("WORKGUARD_AI_SHARE_COMPANY_CONTEXT", "False").lower() == "true"
