@@ -21,6 +21,7 @@ class RequireApiTokenMiddleware:
 
     PUBLIC_AUTH_PATHS = {
         "/api/auth/register/",
+        "/api/auth/resend-verification/",
         "/api/auth/verify-email/",
         "/api/auth/login/",
         "/api/auth/password-reset/",
