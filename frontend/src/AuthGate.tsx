@@ -71,6 +71,7 @@ export default function AuthGate({
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showResendVerification, setShowResendVerification] = useState(false)
 
   // Check whether a previously saved login token is still valid.
   useEffect(() => {
@@ -232,6 +233,27 @@ export default function AuthGate({
     }
   }, [])
 
+  async function resendVerificationEmail() {
+    setError('')
+    setMessage('')
+    setBusy(true)
+
+    try {
+      const response = await fetch(`${API}/resend-verification/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      })
+      const data = await readResponse(response)
+      setMessage(data.message || 'If the account needs verification, a new email has been sent.')
+      setShowResendVerification(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resend verification email.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function submit(
     event: FormEvent<HTMLFormElement>
   ) {
@@ -327,10 +349,13 @@ export default function AuthGate({
         setMode('login')
       }
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Something went wrong. Please try again.'
+      const errorMessage = err instanceof Error
+        ? err.message
+        : 'Something went wrong. Please try again.'
+      setError(errorMessage)
+      setShowResendVerification(
+        mode === 'login' &&
+        errorMessage.toLowerCase().includes('verify your email')
       )
     } finally {
       setBusy(false)
@@ -614,6 +639,24 @@ export default function AuthGate({
                     : 'Update password'}
           </button>
         </form>
+
+        {mode === 'login' && showResendVerification && (
+          <button
+            type="button"
+            disabled={busy || !email.trim()}
+            onClick={resendVerificationEmail}
+            style={{
+              marginTop: 12,
+              color: '#2563eb',
+              textDecoration: 'underline',
+              fontSize: 13,
+              cursor: busy ? 'not-allowed' : 'pointer',
+              opacity: busy ? 0.6 : 1,
+            }}
+          >
+            {busy ? 'Sending verification email...' : 'Resend verification email'}
+          </button>
+        )}
 
         <div
           style={{
