@@ -1,5 +1,5 @@
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.db import IntegrityError, transaction
@@ -21,6 +21,21 @@ def supplier_data(supplier):
         "email": supplier.email,
         "address": supplier.address,
     }
+
+
+def parse_expiry_date(value):
+    """Accept ISO dates from HTML date inputs and common day-first business dates."""
+    if value in (None, ""):
+        return None
+    if hasattr(value, "year") and hasattr(value, "month") and hasattr(value, "day"):
+        return value
+    raw = str(value).strip()
+    for date_format in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(raw, date_format).date()
+        except ValueError:
+            continue
+    raise ValueError("Enter a valid expiry date.")
 
 
 def non_negative_amount(value):
@@ -92,7 +107,7 @@ def products(request):
         if data.get("supplier_id"):
             supplier = Supplier.objects.get(pk=data["supplier_id"], company=company)
 
-        expiry_date = data.get("expiry_date") or None
+        expiry_date = parse_expiry_date(data.get("expiry_date"))
         product = Product.objects.create(
             company=company,
             supplier=supplier,
@@ -232,7 +247,7 @@ def update_product(request, product_id):
                             raise ValueError
                         setattr(product, field, value)
             if "expiry_date" in data:
-                product.expiry_date = data.get("expiry_date") or None
+                product.expiry_date = parse_expiry_date(data.get("expiry_date"))
             if "is_active" in data:
                 if request.company_role != "Owner":
                     return JsonResponse({"detail": "Only the Owner can archive or reactivate products."}, status=403)
