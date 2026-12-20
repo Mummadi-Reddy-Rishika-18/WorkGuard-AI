@@ -133,6 +133,15 @@ def employee_update(request, employee_id):
                 status=403,
             )
 
+        # Employee email links a staff login to this employee record.
+        # Employee codes are stable identifiers used across HR records.
+        # Only the Owner may change these identity fields.
+        if request.company_role != "Owner" and {"email", "employee_id"}.intersection(body):
+            return JsonResponse(
+                {"error": "Only the Owner can change an employee email or employee ID."},
+                status=403,
+            )
+
         editable = (
             "employee_id", "full_name", "email", "phone", "department",
             "designation", "joining_date", "status",
