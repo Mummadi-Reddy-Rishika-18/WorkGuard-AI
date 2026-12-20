@@ -134,7 +134,7 @@ const originalAttributes = new WeakMap<Element, Map<string, string>>()
 function translatePage(language: Language) {
   if (typeof document === 'undefined') return
   document.documentElement.lang = language
-  const dictionary = language === 'en' ? {} : dictionaries[language]
+  const dictionary: Record<string, string> = language === 'en' ? {} : dictionaries[language]
 
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
   let node: Node | null
