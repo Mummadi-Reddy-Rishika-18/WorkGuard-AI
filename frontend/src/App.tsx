@@ -1641,8 +1641,8 @@ async function handleLeaveDelete(leave: LeaveRequest) {
       <div className="flex min-h-screen">
 
         {/* SIDEBAR */}
-        <aside className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col transform bg-white shadow-sm transition-transform lg:static lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-          <div className="flex h-20 items-center gap-3 border-b px-6">
+        <aside className={`fixed inset-y-0 left-0 z-40 flex h-dvh max-h-dvh w-[min(18rem,85vw)] flex-col overflow-hidden transform bg-white shadow-sm transition-transform lg:static lg:h-screen lg:max-h-screen lg:w-64 lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+          <div className="flex h-20 shrink-0 items-center gap-3 border-b px-6">
             <div className="rounded-xl bg-blue-600 p-2 text-white">
               <CheckCircle size={24} />
             </div>
@@ -1652,12 +1652,12 @@ async function handleLeaveDelete(leave: LeaveRequest) {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
+          <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-6">
             <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
               Workspace
             </p>
 
-            <nav className="space-y-1 pb-4">
+            <nav className="flex flex-col gap-1 pb-8">
               {navigation.filter(item => {
                 if (userRole === 'Employee') return ['Employee Portal', 'AI Workforce Assistant'].includes(item.name) || (item.name === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) || (item.name === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))
                 if (userRole === 'Manager') return ['Dashboard', 'HR Analytics', 'Employees', 'Attendance', 'Leave', 'Reports', 'AI Workforce Assistant'].includes(item.name) || (item.name === 'Inventory' && enabledModules.includes('inventory') && modulePermissions.includes('inventory.view')) || (item.name === 'Sales & Billing' && enabledModules.includes('sales') && modulePermissions.includes('sales.view'))
@@ -1675,17 +1675,17 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       setPage(item.name)
                       setSidebarOpen(false)
                     }}
-                    className={`flex min-h-12 w-full touch-manipulation items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-medium transition ${page === item.name ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}
+                    className={`flex min-h-12 w-full shrink-0 touch-manipulation items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-medium leading-5 transition ${page === item.name ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}
                   >
-                    <Icon size={19} />
-                    {item.name}
+                    <Icon size={19} className="shrink-0" />
+                    <span className="min-w-0 flex-1 whitespace-normal break-words">{item.name}</span>
                   </button>
                 )
               })}
             </nav>
           </div>
 
-          <div className="mt-auto w-full shrink-0 border-t bg-white p-5">
+          <div className="w-full shrink-0 border-t bg-white p-5">
             <p className="text-xs text-gray-500">WorkGuard AI</p>
             <p className="mt-1 text-sm font-medium text-gray-700">
               Workforce Workspace
