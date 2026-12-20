@@ -2643,15 +2643,17 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                     </p>
                   </div>
 
-                  <button
-                    onClick={() => {
-                      setAttendanceForm(initialAttendanceForm)
-                      setShowAttendanceModal(true)
-                    }}
-                    className={primaryButton}
-                  >
-                    <Plus size={18} /> Mark Attendance
-                  </button>
+                  {userRole === 'Owner' && (
+                    <button
+                      onClick={() => {
+                        setAttendanceForm(initialAttendanceForm)
+                        setShowAttendanceModal(true)
+                      }}
+                      className={primaryButton}
+                    >
+                      <Plus size={18} /> Mark Attendance
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-3">
@@ -2708,25 +2710,28 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                             <td className="p-3"><Status value={record.status} /></td>
                             <td className="p-3">{record.remarks || '-'}</td>
                             <td className="p-3">
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => openEditAttendance(record)}
-                                  title="Edit attendance"
-                                  className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
-                                >
-                                  <Pencil size={17} />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleAttendanceDelete(record)}
-                                  title="Delete attendance"
-                                  className="rounded-lg p-2 text-red-600 hover:bg-red-50"
-                                >
-                                  <Trash2 size={17} />
-                                </button>
-                              </div>
+                              {userRole === 'Owner' ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditAttendance(record)}
+                                    title="Edit attendance"
+                                    className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
+                                  >
+                                    <Pencil size={17} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAttendanceDelete(record)}
+                                    title="Delete attendance"
+                                    className="rounded-lg p-2 text-red-600 hover:bg-red-50"
+                                  >
+                                    <Trash2 size={17} />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-gray-400">View only</span>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -3838,7 +3843,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
         </Modal>
       )}
       {/* ATTENDANCE CREATE MODAL */}
-      {showAttendanceModal && (
+      {userRole === 'Owner' && showAttendanceModal && (
         <Modal title="Mark Attendance" onClose={() => { setShowAttendanceModal(false); setAttendanceForm(initialAttendanceForm) }}>
           <form onSubmit={handleAttendanceSubmit} className="space-y-4">
             <div>
@@ -3867,7 +3872,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
       )}
 
       {/* EDIT ATTENDANCE MODAL */}
-      {editingAttendance && (
+      {userRole === 'Owner' && editingAttendance && (
         <Modal title="Edit Attendance" onClose={() => setEditingAttendance(null)}>
           <form onSubmit={handleEditAttendance} className="space-y-4">
             <div><label className="mb-1.5 block text-sm font-medium">Employee</label><select required className={inputStyle} value={editAttendanceForm.employee_id} onChange={e => setEditAttendanceForm({ ...editAttendanceForm, employee_id: e.target.value })}>{employees.map(employee => <option key={employee.id} value={String(employee.id)}>{employee.full_name} ({employee.employee_id})</option>)}</select></div>
