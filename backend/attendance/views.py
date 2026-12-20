@@ -68,6 +68,12 @@ def attendance_list(request):
 
 @csrf_exempt
 def attendance_create(request):
+    if request.company_role != "Owner":
+        return JsonResponse(
+            {"error": "Only the company Owner can create, edit or delete attendance records."},
+            status=403
+        )
+
     if request.method != "POST":
         return JsonResponse(
             {"error": "Only POST method is allowed"},
@@ -157,6 +163,12 @@ def attendance_create(request):
 
 @csrf_exempt
 def attendance_update(request, pk):
+    if request.company_role != "Owner":
+        return JsonResponse(
+            {"error": "Only the company Owner can create, edit or delete attendance records."},
+            status=403
+        )
+
     if request.method != "POST":
         return JsonResponse(
             {"error": "Only POST method is allowed"},
@@ -266,6 +278,12 @@ def attendance_update(request, pk):
 
 @csrf_exempt
 def attendance_delete(request, pk):
+    if request.company_role != "Owner":
+        return JsonResponse(
+            {"error": "Only the company Owner can create, edit or delete attendance records."},
+            status=403
+        )
+
     if request.method != "POST":
         return JsonResponse({
             "error": "Only POST method is allowed"
