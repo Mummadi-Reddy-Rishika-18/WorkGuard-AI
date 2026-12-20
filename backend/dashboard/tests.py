@@ -1,7 +1,7 @@
 import json
 import os
 from unittest.mock import MagicMock
-from django.test import SimpleTestCase as TestCase
+from django.test import SimpleTestCase as TestCase, TestCase as DjangoTestCase
 from unittest.mock import patch
 
 from dashboard.ai_provider import generate_answer
@@ -92,7 +92,7 @@ class WorkflowValidationTests(TestCase):
             ordered_nodes({"nodes": [{"id": "x", "data": {"kind": "run-shell"}}], "edges": []})
 
 
-class BusinessInsightsEndpointTests(TestCase):
+class BusinessInsightsEndpointTests(DjangoTestCase):
     def setUp(self):
         from decimal import Decimal
         from django.contrib.auth import get_user_model
