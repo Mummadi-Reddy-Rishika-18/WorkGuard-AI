@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.test import TestCase
 
 from accounts.models import Company
@@ -65,7 +66,7 @@ class PayrollModelTests(TestCase):
             year=2026,
             basic_salary=Decimal("25000.00"),
         )
-        with self.assertRaises(Exception):
+        with self.assertRaises(IntegrityError):
             Payroll.objects.create(
                 employee=self.employee,
                 month=10,
