@@ -1891,16 +1891,18 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                     <Plus size={17} /> Add Employee
                   </button>
 
-                  <button
-                    onClick={() => {
-                      setPage('Attendance')
-                      setAttendanceForm(initialAttendanceForm)
-                      setShowAttendanceModal(true)
-                    }}
-                    className={secondaryButton}
-                  >
-                    <CalendarCheck size={17} /> Mark Attendance
-                  </button>
+                  {userRole === 'Owner' && (
+                    <button
+                      onClick={() => {
+                        setPage('Attendance')
+                        setAttendanceForm(initialAttendanceForm)
+                        setShowAttendanceModal(true)
+                      }}
+                      className={secondaryButton}
+                    >
+                      <CalendarCheck size={17} /> Mark Attendance
+                    </button>
+                  )}
 
                   {userRole === 'Owner' && (
                     <button
