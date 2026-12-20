@@ -13,3 +13,243 @@ body {
   background: #f5f6f8;
   color: #1f2937;
 }
+
+/* WorkGuard AI responsive layout */
+html {
+  min-width: 320px;
+  width: 100%;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+body,
+#root {
+  width: 100%;
+  min-width: 320px;
+  min-height: 100%;
+  overflow-x: clip;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+img,
+svg,
+canvas {
+  max-width: 100%;
+}
+
+main,
+section,
+article,
+form {
+  min-width: 0;
+}
+
+.overflow-x-auto {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+input,
+select,
+textarea {
+  max-width: 100%;
+}
+
+@media (max-width: 1023px) {
+  /* Keep the desktop sidebar as a slide-in drawer on tablets and phones. */
+  #root aside.fixed.inset-y-0.left-0 {
+    width: min(18rem, 86vw);
+    max-height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  #root:has(aside.fixed.inset-y-0.left-0.translate-x-0)::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: rgb(15 23 42 / 48%);
+    backdrop-filter: blur(2px);
+  }
+
+  #root main {
+    width: 100%;
+    min-width: 0;
+  }
+
+  #root main > header {
+    min-height: 4rem;
+    height: auto;
+    padding: 0.65rem 0.9rem;
+    gap: 0.5rem;
+  }
+
+  #root main > header h2 {
+    font-size: 1.05rem;
+    line-height: 1.35;
+  }
+
+  #root main > header button {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+
+  #root main > header > div:last-child {
+    gap: 0.25rem;
+  }
+
+  /* Tables remain readable and scroll inside their own panels. */
+  .overflow-x-auto table {
+    white-space: nowrap;
+  }
+
+  /* Avoid oversized dialogs on shorter phone screens. */
+  .fixed.inset-0.z-50 > div {
+    max-height: calc(100dvh - 1.5rem);
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 14px;
+  }
+
+  #root main > header {
+    padding-left: max(0.65rem, env(safe-area-inset-left));
+    padding-right: max(0.65rem, env(safe-area-inset-right));
+  }
+
+  #root main > header h2 {
+    max-width: 48vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #root main > header p {
+    display: none;
+  }
+
+  #root main > header > div:last-child {
+    flex-shrink: 0;
+  }
+
+  /* Make the main page content use the available phone width. */
+  #root main .p-8 {
+    padding: 1rem;
+  }
+
+  #root main .p-6 {
+    padding: 1rem;
+  }
+
+  #root main .p-5 {
+    padding: 0.9rem;
+  }
+
+  #root main .gap-6 {
+    gap: 1rem;
+  }
+
+  #root main .gap-5 {
+    gap: 0.9rem;
+  }
+
+  #root main .gap-4 {
+    gap: 0.75rem;
+  }
+
+  /* Comfortable touch targets and full-width form controls. */
+  #root main input,
+  #root main select,
+  #root main textarea {
+    min-height: 2.7rem;
+    font-size: 16px;
+  }
+
+  #root main textarea {
+    min-height: 5rem;
+  }
+
+  #root main button,
+  #root main a {
+    touch-action: manipulation;
+  }
+
+  #root main .overflow-x-auto {
+    border-radius: 0.75rem;
+  }
+
+  /* Employee portal navigation becomes a horizontally scrollable strip. */
+  #root .min-h-screen > .mx-auto.grid > aside {
+    display: flex;
+    gap: 0.35rem;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding: 0.55rem;
+    border-radius: 0.9rem;
+    scrollbar-width: thin;
+  }
+
+  #root .min-h-screen > .mx-auto.grid > aside > div {
+    display: none;
+  }
+
+  #root .min-h-screen > .mx-auto.grid > aside button {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 2.6rem;
+    padding: 0.65rem 0.8rem;
+  }
+
+  #root .min-h-screen > .mx-auto.grid > aside button.mt-3 {
+    margin-top: 0;
+    border-left: 1px solid #e5e7eb;
+  }
+
+  /* Prevent cards and long labels from forcing horizontal page scrolling. */
+  #root main .rounded-xl,
+  #root main .rounded-2xl {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  #root main .text-3xl {
+    font-size: 1.65rem;
+    line-height: 1.2;
+  }
+
+  #root main .text-2xl {
+    font-size: 1.35rem;
+    line-height: 1.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
