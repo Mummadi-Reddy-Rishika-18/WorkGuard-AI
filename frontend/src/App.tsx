@@ -14,6 +14,7 @@ import { Workflow } from 'lucide-react'
 import WorkflowBuilder from './WorkflowBuilder'
 import TeamManagement from './TeamManagement'
 import BusinessWorkspace from './BusinessWorkspace'
+import LanguageSwitcher from './LanguageSwitcher'
 interface Employee {
   id: number
   employee_id: string
@@ -1713,6 +1714,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
             </div>
 
             <div className="flex items-center gap-3">
+              <LanguageSwitcher />
               <button
                 onClick={loadData}
                 disabled={loading}
