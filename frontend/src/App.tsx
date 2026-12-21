@@ -107,8 +107,20 @@ interface MonthlyAnalyticsData {
 
 interface DashboardData {
   employees: { total: number; active: number }
-  attendance: { present_today: number; absent_today: number }
-  payroll: { total_records: number; pending: number; paid: number; current_month_records?: number; current_month_pending?: number; current_month_paid?: number }
+  attendance: { present_today: number; absent_today: number; total_marked?: number }
+  payroll: {
+    total_records: number
+    pending: number
+    paid: number
+    paid_amount?: number
+    pending_amount?: number
+    total_amount?: number
+    current_month_records?: number
+    current_month_pending?: number
+    current_month_paid?: number
+    current_month_amount?: number
+    current_month_pending_amount?: number
+  }
   compliance: { valid: number; expiring_soon: number; expired: number }
 }
 
@@ -1327,15 +1339,17 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     record => String(record.date || '').slice(0, 10) === today
   )
 
-  const todayPresent = todayAttendance.filter(
+  // Use the same server aggregates for every dashboard card and overview.
+  // The list-based values remain as a fallback if the stats endpoint is unavailable.
+  const todayPresent = dashboard?.attendance.present_today ?? todayAttendance.filter(
     record => String(record.status || '').trim().toLowerCase() === 'present'
   ).length
 
-  const todayAbsent = todayAttendance.filter(
+  const todayAbsent = dashboard?.attendance.absent_today ?? todayAttendance.filter(
     record => String(record.status || '').trim().toLowerCase() === 'absent'
   ).length
 
-  const attendanceTotal = todayPresent + todayAbsent
+  const attendanceTotal = dashboard?.attendance.total_marked ?? (todayPresent + todayAbsent)
 
   const attendancePercentage = attendanceTotal > 0
     ? Math.round((todayPresent / attendanceTotal) * 100)
@@ -1348,10 +1362,21 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     Number(record.month) === currentMonth && Number(record.year) === currentYear
   )
 
-  const monthlyExpenditure = monthlyPayroll.reduce(
+  const monthlyExpenditure = dashboard?.payroll.current_month_amount ?? monthlyPayroll.reduce(
     (total, record) => total + Number(record.net_salary || 0),
     0
   )
+  const monthlyPayrollCount = dashboard?.payroll.current_month_records ?? monthlyPayroll.length
+  const monthlyPendingCount = dashboard?.payroll.current_month_pending ?? payroll.filter(record =>
+    Number(record.month) === currentMonth &&
+    Number(record.year) === currentYear &&
+    String(record.status || '').trim().toLowerCase() === 'pending'
+  ).length
+  const monthlyPendingAmount = dashboard?.payroll.current_month_pending_amount ?? payroll.filter(record =>
+    Number(record.month) === currentMonth &&
+    Number(record.year) === currentYear &&
+    String(record.status || '').trim().toLowerCase() === 'pending'
+  ).reduce((total, record) => total + Number(record.net_salary || 0), 0)
 
   // Normalize API status values before grouping; this keeps dashboard totals
   // correct if a backend response contains different casing or whitespace.
@@ -1362,17 +1387,19 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     record => String(record.status || '').trim().toLowerCase() === 'pending'
   )
 
-  const paidAmount = paidPayroll.reduce(
+  const paidAmount = dashboard?.payroll.paid_amount ?? paidPayroll.reduce(
     (total, record) => total + Number(record.net_salary || 0),
     0
   )
 
-  const pendingAmount = pendingPayroll.reduce(
+  const pendingAmount = dashboard?.payroll.pending_amount ?? pendingPayroll.reduce(
     (total, record) => total + Number(record.net_salary || 0),
     0
   )
 
-  const payrollTotal = paidAmount + pendingAmount
+  const paidPayrollCount = dashboard?.payroll.paid ?? paidPayroll.length
+  const pendingPayrollCount = dashboard?.payroll.pending ?? pendingPayroll.length
+  const payrollTotal = dashboard?.payroll.total_amount ?? (paidAmount + pendingAmount)
 
   const paidPercentage = payrollTotal > 0
     ? (paidAmount / payrollTotal) * 100
@@ -1966,16 +1993,16 @@ async function handleLeaveDelete(leave: LeaveRequest) {
 
                   <SummaryCard
                     title="Monthly Payroll"
-                    value={userRole === 'Manager' ? (dashboard?.payroll.current_month_records ?? 0) : money(monthlyExpenditure)}
-                    subtitle={userRole === 'Manager' ? 'Payroll records this month' : `${monthlyPayroll.length} payroll records this month`}
+                    value={userRole === 'Manager' ? monthlyPayrollCount : money(monthlyExpenditure)}
+                    subtitle={userRole === 'Manager' ? 'Payroll records this month' : `${monthlyPayrollCount} payroll records this month`}
                     icon={Wallet}
                     color="bg-purple-100 text-purple-700"
                   />
 
                   <SummaryCard
                     title="Pending Payroll"
-                    value={userRole === 'Manager' ? (dashboard?.payroll.current_month_pending ?? 0) : pendingPayroll.length}
-                    subtitle={userRole === 'Manager' ? 'Pending payroll records this month' : `${money(pendingAmount)} awaiting payment`}
+                    value={monthlyPendingCount}
+                    subtitle={userRole === 'Manager' ? 'Pending payroll records this month' : `${money(monthlyPendingAmount)} awaiting payment`}
                     icon={Clock}
                     color="bg-orange-100 text-orange-700"
                   />
@@ -2089,7 +2116,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       <div>
                         <div className="mb-2 flex justify-between text-sm">
                           <span className="font-medium">
-                            Paid ({paidPayroll.length})
+                            Paid ({paidPayrollCount})
                           </span>
                           <span className="font-semibold text-green-600">
                             {money(paidAmount)}
@@ -2106,7 +2133,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       <div>
                         <div className="mb-2 flex justify-between text-sm">
                           <span className="font-medium">
-                            Pending ({pendingPayroll.length})
+                            Pending ({pendingPayrollCount})
                           </span>
                           <span className="font-semibold text-orange-600">
                             {money(pendingAmount)}
@@ -2157,7 +2184,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Valid Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-green-800">
-                        {userRole === 'Manager' ? (dashboard?.compliance.valid ?? 0) : documents.filter(d => d.status === 'Valid').length}
+                        {dashboard?.compliance.valid ?? documents.filter(d => d.status === 'Valid').length}
                       </p>
                     </div>
 
@@ -2167,7 +2194,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expiring Soon</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-orange-800">
-                        {userRole === 'Manager' ? (dashboard?.compliance.expiring_soon ?? 0) : documents.filter(d => d.status === 'Expiring Soon').length}
+                        {dashboard?.compliance.expiring_soon ?? documents.filter(d => d.status === 'Expiring Soon').length}
                       </p>
                     </div>
 
@@ -2177,7 +2204,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expired Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-red-800">
-                        {userRole === 'Manager' ? (dashboard?.compliance.expired ?? 0) : documents.filter(d => d.status === 'Expired').length}
+                        {dashboard?.compliance.expired ?? documents.filter(d => d.status === 'Expired').length}
                       </p>
                     </div>
                   </div>
