@@ -858,6 +858,49 @@ def answer_employee_question(employee, question, include_salary=True):
 # WORKFORCE STATISTICS AND HR INSIGHTS
 # ==========================================================
 
+def answer_department_employees(question):
+    """
+    List employees in a department explicitly mentioned by the user.
+    Department names are matched against the current workspace records.
+    """
+    normalized = normalize_text(question)
+
+    if not any(has_word(normalized, word) for word in (
+        "employee", "employees", "staff", "people", "team"
+    )):
+        return None
+
+    departments = (
+        Employee.objects.exclude(department__isnull=True)
+        .exclude(department__exact="")
+        .values_list("department", flat=True)
+        .distinct()
+    )
+
+    matched_department = None
+    for department in departments:
+        department_normalized = normalize_text(department)
+        if department_normalized and department_normalized in normalized:
+            matched_department = department
+            break
+
+    if not matched_department:
+        return None
+
+    employees = Employee.objects.filter(
+        department__iexact=matched_department
+    ).order_by("full_name")
+
+    if not employees.exists():
+        return f"No employees were found in the {matched_department} department."
+
+    return (
+        f"EMPLOYEES IN {matched_department.upper()}\\n\\n"
+        f"Total Employees: {employees.count()}\\n\\n"
+        + get_employee_list(employees)
+    )
+
+
 def answer_employee_statistics(question):
     question = normalize_text(question)
     total = Employee.objects.count()
@@ -1932,8 +1975,7 @@ def answer_question(question, role=None):
     ]):
         return answer_total_salary_expense()
 
-    # Employee lists and counts
-    if is_company_employee_list_question(normalized):
+    # Department-specific employee questions must be handled before general employee counts.\n    department_answer = answer_department_employees(normalized)\n    if department_answer is not None:\n        return department_answer\n\n    # Employee lists and counts\n    if is_company_employee_list_question(normalized):
         return answer_employee_statistics(normalized)
 
     # Pending payroll employee summary
