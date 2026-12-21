@@ -2096,22 +2096,36 @@ def assistant_ask(request):
                 or "please contact the business owner" in answer.lower()
             )
         )
-        if role in ("Owner", "Manager") and not restricted_manager_answer:
+        # Never let a general-purpose model replace a database-backed answer
+        # unless the organization explicitly opted in to sharing the authorized,
+        # tenant-scoped rules-engine response. Without opt-in, Groq is used only
+        # for the generic help response (which contains no company records).
+        import os
+        share_context = os.environ.get(
+            "WORKGUARD_AI_SHARE_COMPANY_CONTEXT", "false"
+        ).strip().lower() == "true"
+        generic_help = answer.startswith("HELLO! I'M WORKGUARD AI")
+        may_use_external_ai = share_context or generic_help
+
+        if (
+            role in ("Owner", "Manager")
+            and not restricted_manager_answer
+            and may_use_external_ai
+        ):
             try:
                 generated = generate_answer(
                     question=question,
-                    factual_context=answer,
+                    factual_context=answer if share_context else "No company records were shared.",
                     role=role,
                     company_name=getattr(
                         getattr(request, "company", None), "name", "WorkGuard workspace"
-                    ),
+                    ) if share_context else "WorkGuard workspace",
                 )
                 if generated:
                     answer = generated
-                    ai_mode = "generative"
+                    ai_mode = "groq"
             except Exception:
-                # Keep the deterministic assistant available if AI fails.
-                pass
+                ai_mode = "rules"
 
         return JsonResponse({
             "success": True,
