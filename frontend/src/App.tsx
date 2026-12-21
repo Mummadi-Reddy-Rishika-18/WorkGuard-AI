@@ -121,7 +121,7 @@ interface DashboardData {
     current_month_amount?: number
     current_month_pending_amount?: number
   }
-  compliance: { valid: number; expiring_soon: number; expired: number }
+  compliance: { valid: number; expiring_soon: number; expired: number; pending_review?: number }
 }
 
 interface RiskItem {
@@ -2159,7 +2159,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="rounded-xl border border-green-100 bg-green-50 p-4">
                       <div className="flex items-center gap-2 text-green-700">
                         <CheckCircle size={19} />
@@ -2187,6 +2187,15 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       </div>
                       <p className="mt-3 text-3xl font-bold text-red-800">
                         {dashboard?.compliance.expired ?? 0}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                      <div className="flex items-center gap-2 text-gray-700">
+                        <Clock size={19} />
+                        <span className="text-sm font-medium">Pending / Review</span>
+                      </div>
+                      <p className="mt-3 text-3xl font-bold text-gray-900">
+                        {dashboard?.compliance.pending_review ?? 0}
                       </p>
                     </div>
                   </div>
