@@ -101,6 +101,8 @@ def generate_answer(question, factual_context, role, company_name):
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "WorkGuard-AI/1.0",
         },
         method="POST",
     )
