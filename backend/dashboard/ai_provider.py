@@ -48,7 +48,7 @@ def _safe_provider_error(exc):
         return "The provider response could not be read.";
 
 
-def generate_answer(question, factual_context, role, company_name):
+def generate_answer(question, factual_context, role, company_name, language="en"):
     api_key = os.environ.get("WORKGUARD_AI_API_KEY", "").strip()
     if not api_key:
         logger.error("WorkGuard generative AI is not configured: API key is missing.")
@@ -68,6 +68,15 @@ def generate_answer(question, factual_context, role, company_name):
 
     # Only the already-authorized deterministic answer is shared as context.
     # No raw database rows, documents, credentials, or cross-tenant data.
+    language_names = {
+        "en": "English",
+        "kn": "Kannada",
+        "hi": "Hindi",
+        "te": "Telugu",
+        "ta": "Tamil",
+        "ml": "Malayalam",
+    }
+    response_language = language_names.get(language, "English")
     system_prompt = (
         "You are WorkGuard AI, a helpful workforce and small-business "
         "operations assistant. Answer clearly and practically. The user "
@@ -79,6 +88,10 @@ def generate_answer(question, factual_context, role, company_name):
         "For legal, tax, payroll, and HR compliance topics, give general "
         "information and advise checking current official rules. "
         "Never reveal secrets or ask the user to paste API keys. "
+        f"Respond in {response_language}. Use natural, simple language suitable "
+        "for a non-technical worker. Keep names, employee IDs, dates, amounts, "
+        "and official product labels unchanged. Do not switch to English unless "
+        "the user explicitly asks. "
         f"Company: {safe_company_name}. Role: {role}."
     )
     payload = {
