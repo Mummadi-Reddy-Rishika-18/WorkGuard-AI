@@ -1628,7 +1628,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
           </div>
           <h1 className="text-xl font-bold text-gray-900">WorkGuard AI</h1>
           {loading ? (
-            <p className="mt-3 text-sm text-gray-500">Verifying your account and loading your workspaceâ€¦</p>
+            <p className="mt-3 text-sm text-gray-500">Verifying your account and loading your workspace…</p>
           ) : (
             <>
               <p className="mt-3 text-sm text-red-600">{loadError || 'Your account workspace could not be loaded.'}</p>
@@ -3336,7 +3336,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         {[
                           'How many employees do we have?',
                           'Show employee overview',
-                          'What is todayâ€™s attendance?',
+                          'What is today’s attendance?',
                           'Give me the payroll summary',
                           'How many compliance documents are expired?',
                         ].map(question => (
@@ -3902,7 +3902,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
             <div className="grid gap-4 sm:grid-cols-2"><div><label className="mb-1.5 block text-sm font-medium">Month</label><select required className={inputStyle} value={payrollForm.month} onChange={e => setPayrollForm({ ...payrollForm, month: e.target.value })}>{Array.from({ length: 12 }, (_, i) => i + 1).map(month => <option key={month} value={String(month)}>{new Date(2000, month - 1, 1).toLocaleString('en-IN', { month: 'long' })}</option>)}</select></div><div><label className="mb-1.5 block text-sm font-medium">Year</label><select required className={inputStyle} value={payrollForm.year} onChange={e => setPayrollForm({ ...payrollForm, year: e.target.value })}>{Array.from({ length: 11 }, (_, i) => new Date().getFullYear() - 5 + i).map(year => <option key={year} value={String(year)}>{year}</option>)}</select></div></div>
             <div><label className="mb-1.5 block text-sm font-medium">Basic Salary (₹)</label><input required type="number" min="0" step="0.01" className={inputStyle} value={payrollForm.basic_salary} onChange={e => setPayrollForm({ ...payrollForm, basic_salary: e.target.value })} /></div>
             <div className="grid gap-4 sm:grid-cols-2"><div><label className="mb-1.5 block text-sm font-medium">Allowances (₹)</label><input type="number" min="0" step="0.01" className={inputStyle} value={payrollForm.allowances} onChange={e => setPayrollForm({ ...payrollForm, allowances: e.target.value })} /></div><div><label className="mb-1.5 block text-sm font-medium">Deductions (₹)</label><input type="number" min="0" step="0.01" className={inputStyle} value={payrollForm.deductions} onChange={e => setPayrollForm({ ...payrollForm, deductions: e.target.value })} /></div></div>
-            <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">Net salary = Basic salary + Allowances âˆ’ Deductions. The backend calculates the final amount.</p>
+            <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">Net salary = Basic salary + Allowances − Deductions. The backend calculates the final amount.</p>
             <div className="flex justify-end gap-3"><button type="button" className={secondaryButton} onClick={() => { setShowPayrollModal(false); setEditingPayroll(null) }}>Cancel</button><button disabled={saving} className={primaryButton}>{saving ? 'Saving...' : editingPayroll ? 'Save Changes' : 'Create Payroll'}</button></div>
           </form>
         </Modal>
