@@ -498,6 +498,7 @@ def answer_expiry_reminders():
 
         if status not in ("Expired", "Expiring Soon"):
             continue
+
         lines.append(
             f"• {document.employee.full_name} — "
             f"{document.document_name or document.document_type}\n"
@@ -996,7 +997,8 @@ def answer_hr_insights():
     return (
         "WORKFORCE HR INSIGHTS\n\n"
         f"Employees: {total} total, {active} active, {inactive} inactive\n"
-        f"Today's Attendance: {present} present, {absent} absent\n"        f"Monthly Salary Expense: {format_money(salary_total)}\n"
+        f"Today's Attendance: {present} present, {absent} absent\n"
+        f"Monthly Salary Expense: {format_money(salary_total)}\n"
         f"Pending Payroll: {pending_count} record(s)\n"
         f"Pending Payroll Amount: {format_money(pending_amount)}\n"
         f"Expired Documents: {compliance['Expired']}\n"
@@ -1495,7 +1497,8 @@ def answer_compliance_risk_scores():
     scored_documents = []
     counts = {"High": 0, "Medium": 0, "Low": 0}
 
-    for document in documents:        score, level, reasons = calculate_document_risk_score(document)
+    for document in documents:
+        score, level, reasons = calculate_document_risk_score(document)
         counts[level] += 1
         scored_documents.append((score, level, document, reasons))
 
@@ -1995,7 +1998,8 @@ def answer_question(question, role=None):
         "• Who was absent today?\n"
         "• Show employees with poor attendance.\n"
         "• Show Rahul Sharma's attendance.\n\n"
-        "PAYROLL\n"        "• Who has pending payroll?\n"
+        "PAYROLL\n"
+        "• Who has pending payroll?\n"
         "• Show Rahul Sharma's payroll history.\n"
         "• Detect payroll anomalies.\n"
         "• What is the monthly salary expense?\n\n"
