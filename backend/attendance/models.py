@@ -11,7 +11,8 @@ class Attendance(models.Model):
         ('Present', 'Present'),
         ('Absent', 'Absent'),
         ('Half Day', 'Half Day'),
-        ('Leave', 'Leave'),
+        ('Leave', 'Leave'),  # Legacy value retained for existing records.
+        ('On Leave', 'On Leave'),
     ]
 
     employee = models.ForeignKey(
