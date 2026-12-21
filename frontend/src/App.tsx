@@ -1337,6 +1337,18 @@ async function handleLeaveDelete(leave: LeaveRequest) {
   const normalizedStatus = (value: unknown) =>
     String(value || '').trim().toLowerCase()
 
+  // Keep these filtered lists for notifications and other dashboard sections.
+  const today = getBusinessDateString()
+  const todayAttendance = attendance.filter(
+    record => String(record.date || '').slice(0, 10) === today
+  )
+  const paidPayroll = payroll.filter(
+    record => normalizedStatus(record.status) === 'paid'
+  )
+  const pendingPayroll = payroll.filter(
+    record => normalizedStatus(record.status) === 'pending'
+  )
+
   const todayPresent = Number(dashboard?.attendance.present_today ?? 0)
   const todayAbsent = Number(dashboard?.attendance.absent_today ?? 0)
   const attendanceTotal = Number(
