@@ -2183,7 +2183,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Valid Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-green-800">
-                        {dashboard?.compliance.valid ?? documents.filter(d => d.status === 'Valid').length}
+                        {documents.filter(d => String(d.status || '').trim().toLowerCase() === 'valid').length}
                       </p>
                     </div>
 
@@ -2193,7 +2193,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expiring Soon</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-orange-800">
-                        {dashboard?.compliance.expiring_soon ?? documents.filter(d => d.status === 'Expiring Soon').length}
+                        {documents.filter(d => String(d.status || '').trim().toLowerCase() === 'expiring soon').length}
                       </p>
                     </div>
 
@@ -2203,7 +2203,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expired Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-red-800">
-                        {dashboard?.compliance.expired ?? documents.filter(d => d.status === 'Expired').length}
+                        {documents.filter(d => String(d.status || '').trim().toLowerCase() === 'expired').length}
                       </p>
                     </div>
                   </div>
