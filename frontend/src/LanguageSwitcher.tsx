@@ -1249,8 +1249,8 @@ function translatePage(language: Language) {
       .sort((a, b) => b.length - a.length)
       .reduce((value, key) => value.split(key).join(dictionary[key]), trimmed)
     if (translated !== trimmed) {
-      const leading = original.match(/^\\s*/)?.[0] || ''
-      const trailing = original.match(/\\s*$/)?.[0] || ''
+      const leading = original.match(/^\s*/)?.[0] || ''
+      const trailing = original.match(/\s*$/)?.[0] || ''
       const nextValue = leading + translated + trailing
       if (textNode.nodeValue !== nextValue) textNode.nodeValue = nextValue
     } else if (textNode.nodeValue !== original) {
