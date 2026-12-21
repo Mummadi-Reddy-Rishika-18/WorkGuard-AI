@@ -1291,6 +1291,8 @@ export default function LanguageSwitcher() {
     if (document.body) observer.observe(document.body, {
       childList: true,
       characterData: true,
+      attributes: true,
+      attributeFilter: ['title', 'placeholder', 'aria-label'],
       subtree: true,
     })
     return () => observer.disconnect()
