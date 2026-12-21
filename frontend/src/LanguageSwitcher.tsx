@@ -36,8 +36,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     'Upload Compliance Document': 'ಅನುಸರಣೆ ದಾಖಲೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ',
     "Welcome back!": "ಮತ್ತೆ ಸ್ವಾಗತ!",
     "Here is your complete business overview.": "ನಿಮ್ಮ ವ್ಯವಹಾರದ ಸಂಪೂರ್ಣ ವಿವರ ಇಲ್ಲಿದೆ.",
-    "Add Employee": "ಉದ್ಯೋಗಿಯನ್ನು ಸೇರಿಸಿ",
-    "Create Payroll": "ವೇತನ ಪಟ್ಟಿ ರಚಿಸಿ",
     "Upload Document": "ದಾಖಲೆಯನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
     "5 active employees": "5 ಸಕ್ರಿಯ ಉದ್ಯೋಗಿಗಳು",
     "Attendance Rate": "ಹಾಜರಾತಿ ಪ್ರಮಾಣ",
@@ -62,9 +60,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Half Day": "ಅರ್ಧ ದಿನ",
     "Monday, 21 December 2026": "ಸೋಮವಾರ, 21 ಡಿಸೆಂಬರ್ 2026",
     "1 present . 1 absent": "1 ಹಾಜರು · 1 ಗೈರು",
-    "Present": "ಹಾಜರು",
-    "Absent": "ಗೈರು",
-    "Paid": "ಪಾವತಿಸಲಾಗಿದೆ",
     "Manage documents →": "ದಾಖಲೆಗಳನ್ನು ನಿರ್ವಹಿಸಿ →",
   },
   hi: {
@@ -112,9 +107,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Half Day": "आधा दिन",
     "Monday, 21 December 2026": "सोमवार, 21 दिसंबर 2026",
     "1 present . 1 absent": "1 उपस्थित · 1 अनुपस्थित",
-    "Present": "उपस्थित",
-    "Absent": "अनुपस्थित",
-    "Paid": "भुगतान किया गया",
     "Manage documents →": "दस्तावेज़ प्रबंधित करें →",
   },
   te: {
@@ -163,9 +155,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Half Day": "సగం రోజు",
     "Monday, 21 December 2026": "సోమవారం, 21 డిసెంబర్ 2026",
     "1 present . 1 absent": "1 హాజరు · 1 గైర్హాజరు",
-    "Present": "హాజరు",
-    "Absent": "గైర్హాజరు",
-    "Paid": "చెల్లించబడింది",
     "Manage documents →": "పత్రాలను నిర్వహించండి →",
   },
   ta: {
@@ -214,9 +203,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Half Day": "அரை நாள்",
     "Monday, 21 December 2026": "திங்கள், 21 டிசம்பர் 2026",
     "1 present . 1 absent": "1 வருகை · 1 வரவில்லை",
-    "Present": "வருகை",
-    "Absent": "வரவில்லை",
-    "Paid": "செலுத்தப்பட்டது",
     "Manage documents →": "ஆவணங்களை நிர்வகி →",
   },
   ml: {
@@ -265,9 +251,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Half Day": "പകുതി ദിവസം",
     "Monday, 21 December 2026": "തിങ്കൾ, 21 ഡിസംബർ 2026",
     "1 present . 1 absent": "1 ഹാജർ · 1 ഹാജരല്ല",
-    "Present": "ഹാജർ",
-    "Absent": "ഹാജരല്ല",
-    "Paid": "അടച്ചത്",
     "Manage documents →": "രേഖകൾ നിയന്ത്രിക്കുക →",
   },
 }
