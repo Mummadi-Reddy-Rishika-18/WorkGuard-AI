@@ -18,21 +18,34 @@ def generative_ai_enabled():
 
 
 def _safe_provider_error(exc):
-    """Extract a short provider error message without logging credentials."""
+    """Extract a short, sanitized provider error without logging credentials."""
     try:
-        body = exc.read(4096).decode("utf-8", errors="replace")
-        data = json.loads(body)
-        error = data.get("error", {}) if isinstance(data, dict) else {}
-        message = error.get("message", "") if isinstance(error, dict) else ""
+        body = exc.read(4096).decode("utf-8", errors="replace").strip()
+        message = ""
+        if body:
+            try:
+                data = json.loads(body)
+                error = data.get("error", {}) if isinstance(data, dict) else {}
+                message = error.get("message", "") if isinstance(error, dict) else ""
+            except ValueError:
+                # Some gateways return HTML or plain text instead of Groq JSON.
+                message = re.sub(r"(?is)<(script|style)[^>]*>.*?</\\1>", " ", body)
+                message = re.sub(r"(?s)<[^>]+>", " ", message)
+                message = message.replace("&nbsp;", " ").replace("&amp;", "&")
+                message = re.sub(r"\\s+", " ", message).strip()
         if not isinstance(message, str):
             message = ""
-        message = re.sub(r"(?i)bearer\s+\S+", "Bearer [REDACTED]", message)
+        message = re.sub(r"(?i)bearer\\s+\\S+", "Bearer [REDACTED]", message)
         message = re.sub(r"gsk_[A-Za-z0-9_-]+", "[REDACTED_KEY]", message)
-        message = re.sub(r"(?i)(api[_ -]?key\s*[:=]\s*)\S+", r"\1[REDACTED]", message)
-        message = re.sub(r"\s+", " ", message).strip()
-        return message[:240] or "No provider error message was supplied."
+        message = re.sub(r"(?i)(api[_ -]?key\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", message)
+        message = re.sub(r"\\s+", " ", message).strip()
+        if message:
+            return message[:240]
+        content_type = exc.headers.get("Content-Type", "unknown") if exc.headers else "unknown"
+        server = exc.headers.get("Server", "unknown") if exc.headers else "unknown"
+        return f"No readable response body (content-type={content_type}, server={server})."
     except Exception:
-        return "The provider did not return a readable error message."
+        return "The provider response could not be read.";
 
 
 def generate_answer(question, factual_context, role, company_name):
