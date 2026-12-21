@@ -1332,29 +1332,16 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     )
   )
 
-  const today = getBusinessDateString()
-  // API date values may be serialized as either YYYY-MM-DD or ISO timestamps.
-  // Normalize before comparing so today's records are not silently excluded.
-  const todayAttendance = attendance.filter(
-    record => String(record.date || '').slice(0, 10) === today
-  )
-
-  // Calculate dashboard figures from the same tenant-scoped records shown
-  // in the recent lists. Do not mix list data with a possibly stale summary API.
+  // Use the dashboard summary API as the single source of truth for
+  // overview cards. List endpoints remain responsible for the detailed tables.
   const normalizedStatus = (value: unknown) =>
     String(value || '').trim().toLowerCase()
 
-  const todayPresent = todayAttendance.filter(
-    record => normalizedStatus(record.status) === 'present'
-  ).length
-
-  const todayAbsent = todayAttendance.filter(
-    record => normalizedStatus(record.status) === 'absent'
-  ).length
-
-  // Count every mark for today, including Half Day and On Leave.
-  const attendanceTotal = todayAttendance.length
-
+  const todayPresent = Number(dashboard?.attendance.present_today ?? 0)
+  const todayAbsent = Number(dashboard?.attendance.absent_today ?? 0)
+  const attendanceTotal = Number(
+    dashboard?.attendance.total_marked ?? (todayPresent + todayAbsent)
+  )
   const attendancePercentage = attendanceTotal > 0
     ? Math.round((todayPresent / attendanceTotal) * 100)
     : 0
@@ -1365,40 +1352,24 @@ async function handleLeaveDelete(leave: LeaveRequest) {
   const monthlyPayroll = payroll.filter(record =>
     Number(record.month) === currentMonth && Number(record.year) === currentYear
   )
-
-  const monthlyExpenditure = monthlyPayroll.reduce(
-    (total, record) => total + Number(record.net_salary || 0),
-    0
+  const monthlyExpenditure = Number(dashboard?.payroll.current_month_amount ?? 0)
+  const monthlyPayrollCount = Number(
+    dashboard?.payroll.current_month_records ?? monthlyPayroll.length
   )
-  const monthlyPayrollCount = monthlyPayroll.length
-  const monthlyPendingRecords = monthlyPayroll.filter(
-    record => normalizedStatus(record.status) === 'pending'
+  const monthlyPendingCount = Number(
+    dashboard?.payroll.current_month_pending ?? 0
   )
-  const monthlyPendingCount = monthlyPendingRecords.length
-  const monthlyPendingAmount = monthlyPendingRecords.reduce(
-    (total, record) => total + Number(record.net_salary || 0),
-    0
+  const monthlyPendingAmount = Number(
+    dashboard?.payroll.current_month_pending_amount ?? 0
   )
 
-  const paidPayroll = payroll.filter(
-    record => normalizedStatus(record.status) === 'paid'
+  const paidAmount = Number(dashboard?.payroll.paid_amount ?? 0)
+  const pendingAmount = Number(dashboard?.payroll.pending_amount ?? 0)
+  const paidPayrollCount = Number(dashboard?.payroll.paid ?? 0)
+  const pendingPayrollCount = Number(dashboard?.payroll.pending ?? 0)
+  const payrollTotal = Number(
+    dashboard?.payroll.total_amount ?? (paidAmount + pendingAmount)
   )
-  const pendingPayroll = payroll.filter(
-    record => normalizedStatus(record.status) === 'pending'
-  )
-
-  const paidAmount = paidPayroll.reduce(
-    (total, record) => total + Number(record.net_salary || 0),
-    0
-  )
-  const pendingAmount = pendingPayroll.reduce(
-    (total, record) => total + Number(record.net_salary || 0),
-    0
-  )
-
-  const paidPayrollCount = paidPayroll.length
-  const pendingPayrollCount = pendingPayroll.length
-  const payrollTotal = paidAmount + pendingAmount
 
   const paidPercentage = payrollTotal > 0
     ? (paidAmount / payrollTotal) * 100
@@ -2183,7 +2154,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Valid Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-green-800">
-                        {documents.filter(d => String(d.status || '').trim().toLowerCase() === 'valid').length}
+                        {dashboard?.compliance.valid ?? 0}
                       </p>
                     </div>
 
@@ -2193,7 +2164,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expiring Soon</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-orange-800">
-                        {documents.filter(d => String(d.status || '').trim().toLowerCase() === 'expiring soon').length}
+                        {dashboard?.compliance.expiring_soon ?? 0}
                       </p>
                     </div>
 
@@ -2203,7 +2174,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                         <span className="text-sm font-medium">Expired Documents</span>
                       </div>
                       <p className="mt-3 text-3xl font-bold text-red-800">
-                        {documents.filter(d => String(d.status || '').trim().toLowerCase() === 'expired').length}
+                        {dashboard?.compliance.expired ?? 0}
                       </p>
                     </div>
                   </div>
