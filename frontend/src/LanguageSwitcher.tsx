@@ -1658,7 +1658,9 @@ const moduleTranslations: Record<Exclude<Language, 'en'>, Record<string, string>
 }
 
 const originalText = new WeakMap<Text, string>()
+const translatedText = new WeakMap<Text, string>()
 const originalAttributes = new WeakMap<Element, Map<string, string>>()
+const translatedAttributes = new WeakMap<Element, Map<string, string>>()
 
 function translatePage(language: Language) {
   if (typeof document === 'undefined') return
@@ -1669,7 +1671,13 @@ function translatePage(language: Language) {
   let node: Node | null
   while ((node = walker.nextNode())) {
     const textNode = node as Text
-    if (!originalText.has(textNode)) originalText.set(textNode, textNode.nodeValue || '')
+    const current = textNode.nodeValue || ''
+    const lastTranslated = translatedText.get(textNode)
+    // React may reuse a text node and replace its content after a render.
+    // Refresh the source text only when React (not this translator) changed it.
+    if (lastTranslated === undefined || current !== lastTranslated) {
+      originalText.set(textNode, current)
+    }
     const original = originalText.get(textNode) || ''
     const trimmed = original.trim()
     if (!trimmed) continue
@@ -1682,9 +1690,11 @@ function translatePage(language: Language) {
       const leading = original.match(/^\s*/)?.[0] || ''
       const trailing = original.match(/\s*$/)?.[0] || ''
       const nextValue = leading + translated + trailing
-      if (textNode.nodeValue !== nextValue) textNode.nodeValue = nextValue
-    } else if (textNode.nodeValue !== original) {
-      textNode.nodeValue = original
+      if (current !== nextValue) textNode.nodeValue = nextValue
+      translatedText.set(textNode, nextValue)
+    } else {
+      if (current !== original) textNode.nodeValue = original
+      translatedText.set(textNode, original)
     }
   }
 
@@ -1695,9 +1705,17 @@ function translatePage(language: Language) {
       saved = new Map<string, string>()
       originalAttributes.set(element, saved)
     }
+    let lastApplied = translatedAttributes.get(element)
+    if (!lastApplied) {
+      lastApplied = new Map<string, string>()
+      translatedAttributes.set(element, lastApplied)
+    }
     attrs.forEach(attribute => {
       const current = element.getAttribute(attribute)
-      if (current !== null && !saved!.has(attribute)) saved!.set(attribute, current)
+      const previousTranslation = lastApplied!.get(attribute)
+      if (current !== null && (previousTranslation === undefined || current !== previousTranslation)) {
+        saved!.set(attribute, current)
+      }
       const original = saved!.get(attribute)
       if (original === undefined) return
       const translated = dictionary[original] || Object.keys(dictionary)
@@ -1706,6 +1724,7 @@ function translatePage(language: Language) {
         .reduce((value, key) => value.split(key).join(dictionary[key]), original)
       const nextValue = language === 'en' ? original : translated
       if (current !== nextValue) element.setAttribute(attribute, nextValue)
+      lastApplied!.set(attribute, nextValue)
     })
   })
 }
