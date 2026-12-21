@@ -72,6 +72,23 @@ class GenerativeAssistantProviderTests(TestCase):
         payload = json.loads(request.data.decode("utf-8"))
         self.assertEqual(payload["model"], "openai/gpt-oss-120b")
 
+    @patch("dashboard.ai_provider.urlopen")
+    def test_provider_uses_requested_language(self, mock_open):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({
+            "choices": [{"message": {"content": "ನಮಸ್ಕಾರ"}}]
+        }).encode("utf-8")
+        mock_open.return_value = response
+        with patch.dict(os.environ, {"WORKGUARD_AI_API_KEY": "test-secret"}, clear=True):
+            answer = generate_answer(
+                "ಹಾಜರಾತಿ ಹೇಗೆ ನೋಡಬಹುದು?", "No company records were shared.",
+                "Owner", "WorkGuard workspace", language="kn",
+            )
+        self.assertEqual(answer, "ನಮಸ್ಕಾರ")
+        payload = json.loads(mock_open.call_args.args[0].data.decode("utf-8"))
+        self.assertIn("Respond in Kannada", payload["messages"][0]["content"])
+
     @patch("dashboard.ai_provider.urlopen", side_effect=TimeoutError("provider timeout"))
     def test_provider_timeout_falls_back_without_crashing(self, _mock_open):
         with patch.dict(os.environ, {"WORKGUARD_AI_API_KEY": "test-secret"}, clear=True):
