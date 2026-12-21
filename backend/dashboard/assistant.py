@@ -1957,8 +1957,11 @@ def answer_question(question, role=None):
     ]):
         return answer_payroll_question(normalized)
 
+    # Do not classify every question mentioning an employee as a request
+    # for employee statistics. General HR questions such as "improve employee
+    # productivity" must reach the generic-help / Groq path instead.
     if contains_any(normalized, [
-        "employee", "employees", "staff", "workforce", "team",
+        "employees", "staff", "workforce", "team",
     ]):
         return answer_employee_statistics(normalized)
 
