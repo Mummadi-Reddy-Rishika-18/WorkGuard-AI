@@ -26,10 +26,10 @@ def _safe_provider_error(exc):
         message = error.get("message", "") if isinstance(error, dict) else ""
         if not isinstance(message, str):
             message = ""
-        message = re.sub(r"(?i)bearer\\s+\\S+", "Bearer [REDACTED]", message)
+        message = re.sub(r"(?i)bearer\s+\S+", "Bearer [REDACTED]", message)
         message = re.sub(r"gsk_[A-Za-z0-9_-]+", "[REDACTED_KEY]", message)
-        message = re.sub(r"(?i)(api[_ -]?key\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", message)
-        message = re.sub(r"\\s+", " ", message).strip()
+        message = re.sub(r"(?i)(api[_ -]?key\s*[:=]\s*)\S+", r"\1[REDACTED]", message)
+        message = re.sub(r"\s+", " ", message).strip()
         return message[:240] or "No provider error message was supplied."
     except Exception:
         return "The provider did not return a readable error message."
@@ -76,8 +76,8 @@ def generate_answer(question, factual_context, role, company_name):
             {
                 "role": "user",
                 "content": (
-                    f"Question:\\n{question}\\n\\n"
-                    f"Authorized WorkGuard facts:\\n{safe_context}"
+                    f"Question:\n{question}\n\n"
+                    f"Authorized WorkGuard facts:\n{safe_context}"
                 ),
             },
         ],
