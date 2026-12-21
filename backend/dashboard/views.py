@@ -55,6 +55,9 @@ def dashboard_stats(request):
     valid_documents = compliance_scope.filter(status__iexact='Valid').count()
     expiring_documents = compliance_scope.filter(status__iexact='Expiring Soon').count()
     expired_documents = compliance_scope.filter(status__iexact='Expired').count()
+    pending_review_documents = compliance_scope.filter(
+        status__in=['Pending', 'Review Required']
+    ).count()
 
     data = {
         'employees': {'total': total_employees, 'active': active_employees},
@@ -71,7 +74,12 @@ def dashboard_stats(request):
             'current_month_pending': current_month.filter(status__iexact='Pending').count(),
             'current_month_paid': current_month.filter(status__iexact='Paid').count(),
         },
-        'compliance': {'valid': valid_documents, 'expiring_soon': expiring_documents, 'expired': expired_documents},
+        'compliance': {
+            'valid': valid_documents,
+            'expiring_soon': expiring_documents,
+            'expired': expired_documents,
+            'pending_review': pending_review_documents,
+        },
     }
     if request.company_role == 'Manager':
         # Managers can see payroll record counts, but never salary amounts.
