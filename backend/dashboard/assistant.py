@@ -895,8 +895,8 @@ def answer_department_employees(question):
         return f"No employees were found in the {matched_department} department."
 
     return (
-        f"EMPLOYEES IN {matched_department.upper()}\\n\\n"
-        f"Total Employees: {employees.count()}\\n\\n"
+        f"EMPLOYEES IN {matched_department.upper()}\n\n"
+        f"Total Employees: {employees.count()}\n\n"
         + get_employee_list(employees)
     )
 
@@ -1975,7 +1975,13 @@ def answer_question(question, role=None):
     ]):
         return answer_total_salary_expense()
 
-    # Department-specific employee questions must be handled before general employee counts.\n    department_answer = answer_department_employees(normalized)\n    if department_answer is not None:\n        return department_answer\n\n    # Employee lists and counts\n    if is_company_employee_list_question(normalized):
+    # Department-specific employee questions must be handled before general employee counts.
+    department_answer = answer_department_employees(normalized)
+    if department_answer is not None:
+        return department_answer
+
+    # Employee lists and counts
+    if is_company_employee_list_question(normalized):
         return answer_employee_statistics(normalized)
 
     # Pending payroll employee summary
