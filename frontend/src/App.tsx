@@ -1339,17 +1339,21 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     record => String(record.date || '').slice(0, 10) === today
   )
 
-  // Use the same server aggregates for every dashboard card and overview.
-  // The list-based values remain as a fallback if the stats endpoint is unavailable.
-  const todayPresent = dashboard?.attendance.present_today ?? todayAttendance.filter(
-    record => String(record.status || '').trim().toLowerCase() === 'present'
+  // Calculate dashboard figures from the same tenant-scoped records shown
+  // in the recent lists. Do not mix list data with a possibly stale summary API.
+  const normalizedStatus = (value: unknown) =>
+    String(value || '').trim().toLowerCase()
+
+  const todayPresent = todayAttendance.filter(
+    record => normalizedStatus(record.status) === 'present'
   ).length
 
-  const todayAbsent = dashboard?.attendance.absent_today ?? todayAttendance.filter(
-    record => String(record.status || '').trim().toLowerCase() === 'absent'
+  const todayAbsent = todayAttendance.filter(
+    record => normalizedStatus(record.status) === 'absent'
   ).length
 
-  const attendanceTotal = dashboard?.attendance.total_marked ?? (todayPresent + todayAbsent)
+  // Count every mark for today, including Half Day and On Leave.
+  const attendanceTotal = todayAttendance.length
 
   const attendancePercentage = attendanceTotal > 0
     ? Math.round((todayPresent / attendanceTotal) * 100)
@@ -1362,44 +1366,39 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     Number(record.month) === currentMonth && Number(record.year) === currentYear
   )
 
-  const monthlyExpenditure = dashboard?.payroll.current_month_amount ?? monthlyPayroll.reduce(
+  const monthlyExpenditure = monthlyPayroll.reduce(
     (total, record) => total + Number(record.net_salary || 0),
     0
   )
-  const monthlyPayrollCount = dashboard?.payroll.current_month_records ?? monthlyPayroll.length
-  const monthlyPendingCount = dashboard?.payroll.current_month_pending ?? payroll.filter(record =>
-    Number(record.month) === currentMonth &&
-    Number(record.year) === currentYear &&
-    String(record.status || '').trim().toLowerCase() === 'pending'
-  ).length
-  const monthlyPendingAmount = dashboard?.payroll.current_month_pending_amount ?? payroll.filter(record =>
-    Number(record.month) === currentMonth &&
-    Number(record.year) === currentYear &&
-    String(record.status || '').trim().toLowerCase() === 'pending'
-  ).reduce((total, record) => total + Number(record.net_salary || 0), 0)
+  const monthlyPayrollCount = monthlyPayroll.length
+  const monthlyPendingRecords = monthlyPayroll.filter(
+    record => normalizedStatus(record.status) === 'pending'
+  )
+  const monthlyPendingCount = monthlyPendingRecords.length
+  const monthlyPendingAmount = monthlyPendingRecords.reduce(
+    (total, record) => total + Number(record.net_salary || 0),
+    0
+  )
 
-  // Normalize API status values before grouping; this keeps dashboard totals
-  // correct if a backend response contains different casing or whitespace.
   const paidPayroll = payroll.filter(
-    record => String(record.status || '').trim().toLowerCase() === 'paid'
+    record => normalizedStatus(record.status) === 'paid'
   )
   const pendingPayroll = payroll.filter(
-    record => String(record.status || '').trim().toLowerCase() === 'pending'
+    record => normalizedStatus(record.status) === 'pending'
   )
 
-  const paidAmount = dashboard?.payroll.paid_amount ?? paidPayroll.reduce(
+  const paidAmount = paidPayroll.reduce(
+    (total, record) => total + Number(record.net_salary || 0),
+    0
+  )
+  const pendingAmount = pendingPayroll.reduce(
     (total, record) => total + Number(record.net_salary || 0),
     0
   )
 
-  const pendingAmount = dashboard?.payroll.pending_amount ?? pendingPayroll.reduce(
-    (total, record) => total + Number(record.net_salary || 0),
-    0
-  )
-
-  const paidPayrollCount = dashboard?.payroll.paid ?? paidPayroll.length
-  const pendingPayrollCount = dashboard?.payroll.pending ?? pendingPayroll.length
-  const payrollTotal = dashboard?.payroll.total_amount ?? (paidAmount + pendingAmount)
+  const paidPayrollCount = paidPayroll.length
+  const pendingPayrollCount = pendingPayroll.length
+  const payrollTotal = paidAmount + pendingAmount
 
   const paidPercentage = payrollTotal > 0
     ? (paidAmount / payrollTotal) * 100
