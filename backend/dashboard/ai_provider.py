@@ -4,9 +4,12 @@ The API key stays on the server. If no key is configured, WorkGuard falls
 back to its deterministic, tenant-scoped rules assistant.
 """
 import json
+import logging
 import os
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+logger = logging.getLogger(__name__)
 
 
 def generative_ai_enabled():
@@ -16,6 +19,7 @@ def generative_ai_enabled():
 def generate_answer(question, factual_context, role, company_name):
     api_key = os.environ.get("WORKGUARD_AI_API_KEY", "").strip()
     if not api_key:
+        logger.error("WorkGuard generative AI is not configured: API key is missing.")
         return None
 
     base_url = os.environ.get(
@@ -27,6 +31,7 @@ def generate_answer(question, factual_context, role, company_name):
     safe_context = factual_context if share_context else "Company records have not been shared with the external AI provider. Do not infer company-specific facts."
     safe_company_name = company_name if share_context else "WorkGuard workspace"
     if not model:
+        logger.error("WorkGuard generative AI is not configured: model name is empty.")
         return None
 
     # Only the already-authorized deterministic answer is shared as context.
@@ -71,10 +76,22 @@ def generate_answer(question, factual_context, role, company_name):
         timeout = max(3.0, min(float(os.environ.get("WORKGUARD_AI_TIMEOUT", "18")), 60.0))
         with urlopen(request, timeout=timeout) as response:
             result = json.loads(response.read().decode("utf-8"))
+
         answer = result["choices"][0]["message"]["content"]
         if isinstance(answer, str) and answer.strip():
+            logger.info("WorkGuard generative AI request succeeded (model=%s).", model)
             return answer.strip()
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError, KeyError, IndexError, TypeError):
-        # A provider outage must not take down the HR assistant.
-        return None
+
+        logger.error("Groq returned a response without usable message content (model=%s).", model)
+    except HTTPError as exc:
+        # Log only the HTTP status. Never log request headers, API key, or response body.
+        logger.error("Groq API rejected the request (HTTP %s). Check the configured key, model, and request settings.", exc.code)
+    except URLError as exc:
+        # The exception reason may contain connection details, so log only its type.
+        logger.error("Could not connect to Groq API (reason_type=%s).", type(exc.reason).__name__)
+    except (TimeoutError, OSError) as exc:
+        logger.error("Groq API request failed due to a network or timeout error (error_type=%s).", type(exc).__name__)
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        logger.error("Groq API returned an invalid or unexpected response (error_type=%s).", type(exc).__name__)
+
     return None
