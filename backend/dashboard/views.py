@@ -35,6 +35,13 @@ def dashboard_stats(request):
     total_payroll = payroll_scope.count()
     pending_payroll = payroll_scope.filter(status='Pending').count()
     paid_payroll = payroll_scope.filter(status='Paid').count()
+    paid_amount = payroll_scope.filter(status='Paid').aggregate(
+        total=Sum('net_salary')
+    )['total'] or 0
+    pending_amount = payroll_scope.filter(status='Pending').aggregate(
+        total=Sum('net_salary')
+    )['total'] or 0
+    current_month = payroll_scope.filter(month=today.month, year=today.year)
 
     if request.company_role == 'Manager':
         compliance_scope = ComplianceDocument._base_manager.filter(
@@ -50,18 +57,34 @@ def dashboard_stats(request):
 
     data = {
         'employees': {'total': total_employees, 'active': active_employees},
-        'attendance': {'present_today': present_today, 'absent_today': absent_today},
-        'payroll': {'total_records': total_payroll, 'pending': pending_payroll, 'paid': paid_payroll},
-        'compliance': {'valid': valid_documents, 'expiring_soon': expiring_documents, 'expired': expired_documents},
-    }
-    if request.company_role == 'Manager':
-        current_month = payroll_scope.filter(month=today.month, year=today.year)
-        data['payroll'].update({
+        'attendance': {
+            'present_today': present_today,
+            'absent_today': absent_today,
+            'total_marked': present_today + absent_today,
+        },
+        'payroll': {
+            'total_records': total_payroll,
+            'pending': pending_payroll,
+            'paid': paid_payroll,
+            'paid_amount': float(paid_amount),
+            'pending_amount': float(pending_amount),
+            'total_amount': float(paid_amount + pending_amount),
             'current_month_records': current_month.count(),
             'current_month_pending': current_month.filter(status='Pending').count(),
             'current_month_paid': current_month.filter(status='Paid').count(),
-        })
+        },
+        'compliance': {'valid': valid_documents, 'expiring_soon': expiring_documents, 'expired': expired_documents},
+    }
+    if request.company_role == 'Manager':
+        # Managers can see payroll record counts, but never salary amounts.
         data['leaves'] = {'pending': LeaveRequest.objects.filter(status='Pending', employee__in=employee_scope).count()}
+    else:
+        data['payroll']['current_month_amount'] = float(
+            current_month.aggregate(total=Sum('net_salary'))['total'] or 0
+        )
+        data['payroll']['current_month_pending_amount'] = float(
+            current_month.filter(status='Pending').aggregate(total=Sum('net_salary'))['total'] or 0
+        )
     return JsonResponse(data)
 
 
