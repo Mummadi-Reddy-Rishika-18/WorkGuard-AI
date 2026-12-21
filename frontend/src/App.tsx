@@ -284,6 +284,7 @@ function App() {
   const [assistantQuestion, setAssistantQuestion] = useState('')
   const [assistantAnswer, setAssistantAnswer] = useState('')
   const [assistantLoading, setAssistantLoading] = useState(false)
+  const [assistantMode, setAssistantMode] = useState('')
 
   const [riskItems, setRiskItems] = useState<RiskItem[]>([])
   const [riskSummary, setRiskSummary] = useState<RiskDetectionData>({
@@ -499,6 +500,7 @@ function App() {
 
     setAssistantLoading(true)
     setAssistantAnswer('')
+    setAssistantMode('')
 
     try {
       const response = await apiFetch(`${API}/dashboard/assistant/ask/`, {
@@ -511,6 +513,7 @@ function App() {
         throw new Error(result.error || 'Unable to get an answer. Please try again.')
       }
       setAssistantAnswer(result.answer || 'I could not find an answer for that question.')
+      setAssistantMode(result.ai_mode || 'rules')
     } catch (error) {
       setAssistantAnswer(error instanceof Error ? error.message : 'Something went wrong. Please try again.')
     } finally {
@@ -3366,7 +3369,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
                       ) : (
                         <div>
                           <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-800">
-                            <Bot size={18} className="text-blue-600" /> Assistant response
+                            <Bot size={18} className="text-blue-600" /> Assistant response {assistantMode === 'groq' ? <span className="ml-2 rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700">Groq AI</span> : <span className="ml-2 rounded-full bg-gray-200 px-2 py-1 text-xs font-medium text-gray-600">WorkGuard rules</span>}
                           </div>
                           <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-7 text-gray-700">{assistantAnswer}</pre>
                         </div>
