@@ -37,7 +37,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Welcome back!": "ಮತ್ತೆ ಸ್ವಾಗತ!",
     "Here is your complete business overview.": "ನಿಮ್ಮ ವ್ಯವಹಾರದ ಸಂಪೂರ್ಣ ವಿವರ ಇಲ್ಲಿದೆ.",
     "Add Employee": "ಉದ್ಯೋಗಿಯನ್ನು ಸೇರಿಸಿ",
-    "Mark Attendance": "ಹಾಜರಾತಿ ಗುರುತಿಸಿ",
     "Create Payroll": "ವೇತನ ಪಟ್ಟಿ ರಚಿಸಿ",
     "Upload Document": "ದಾಖಲೆಯನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
     "5 active employees": "5 ಸಕ್ರಿಯ ಉದ್ಯೋಗಿಗಳು",
@@ -66,7 +65,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Present": "ಹಾಜರು",
     "Absent": "ಗೈರು",
     "Paid": "ಪಾವತಿಸಲಾಗಿದೆ",
-    "Pending": "ಬಾಕಿ",
     "Manage documents →": "ದಾಖಲೆಗಳನ್ನು ನಿರ್ವಹಿಸಿ →",
   },
   hi: {
@@ -117,7 +115,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Present": "उपस्थित",
     "Absent": "अनुपस्थित",
     "Paid": "भुगतान किया गया",
-    "Pending": "लंबित",
     "Manage documents →": "दस्तावेज़ प्रबंधित करें →",
   },
   te: {
@@ -169,7 +166,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Present": "హాజరు",
     "Absent": "గైర్హాజరు",
     "Paid": "చెల్లించబడింది",
-    "Pending": "పెండింగ్",
     "Manage documents →": "పత్రాలను నిర్వహించండి →",
   },
   ta: {
@@ -221,7 +217,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Present": "வருகை",
     "Absent": "வரவில்லை",
     "Paid": "செலுத்தப்பட்டது",
-    "Pending": "நிலுவையில்",
     "Manage documents →": "ஆவணங்களை நிர்வகி →",
   },
   ml: {
@@ -273,7 +268,6 @@ const dictionaries: Record<Exclude<Language, 'en'>, Record<string, string>> = {
     "Present": "ഹാജർ",
     "Absent": "ഹാജരല്ല",
     "Paid": "അടച്ചത്",
-    "Pending": "കുടിശ്ശിക",
     "Manage documents →": "രേഖകൾ നിയന്ത്രിക്കുക →",
   },
 }
