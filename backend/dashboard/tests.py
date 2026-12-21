@@ -53,6 +53,25 @@ class GenerativeAssistantProviderTests(TestCase):
         self.assertNotIn("Private employee facts", prompt)
         self.assertNotIn("Private Company", prompt)
 
+
+    @patch("dashboard.ai_provider.urlopen")
+    def test_default_provider_configuration_targets_groq(self, mock_open):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({
+            "choices": [{"message": {"content": "Groq response."}}]
+        }).encode("utf-8")
+        mock_open.return_value = response
+        with patch.dict(os.environ, {"WORKGUARD_AI_API_KEY": "test-secret"}, clear=True):
+            self.assertEqual(
+                generate_answer("hello", "No data", "Owner", "Test Co"),
+                "Groq response.",
+            )
+        request = mock_open.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.groq.com/openai/v1/chat/completions")
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(payload["model"], "openai/gpt-oss-120b")
+
     @patch("dashboard.ai_provider.urlopen", side_effect=TimeoutError("provider timeout"))
     def test_provider_timeout_falls_back_without_crashing(self, _mock_open):
         with patch.dict(os.environ, {"WORKGUARD_AI_API_KEY": "test-secret"}, clear=True):

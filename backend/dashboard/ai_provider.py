@@ -20,9 +20,9 @@ def generate_answer(question, factual_context, role, company_name):
 
     base_url = os.environ.get(
         "WORKGUARD_AI_BASE_URL",
-        "https://api.openai.com/v1",
+        "https://api.groq.com/openai/v1",
     ).rstrip("/")
-    model = os.environ.get("WORKGUARD_AI_MODEL", "gpt-4o-mini").strip()
+    model = os.environ.get("WORKGUARD_AI_MODEL", "openai/gpt-oss-120b").strip()
     share_context = os.environ.get("WORKGUARD_AI_SHARE_COMPANY_CONTEXT", "false").lower() == "true"
     safe_context = factual_context if share_context else "Company records have not been shared with the external AI provider. Do not infer company-specific facts."
     safe_company_name = company_name if share_context else "WorkGuard workspace"
@@ -67,8 +67,8 @@ def generate_answer(question, factual_context, role, company_name):
         },
         method="POST",
     )
-    timeout = float(os.environ.get("WORKGUARD_AI_TIMEOUT", "18"))
     try:
+        timeout = max(3.0, min(float(os.environ.get("WORKGUARD_AI_TIMEOUT", "18")), 60.0))
         with urlopen(request, timeout=timeout) as response:
             result = json.loads(response.read().decode("utf-8"))
         answer = result["choices"][0]["message"]["content"]
