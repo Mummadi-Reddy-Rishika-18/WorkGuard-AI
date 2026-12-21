@@ -18,8 +18,9 @@ def dashboard_stats(request):
     total_employees = employee_scope.count()
     active_employees = employee_scope.filter(status='Active').count()
     attendance_scope = Attendance.objects.filter(employee__in=employee_scope)
-    present_today = attendance_scope.filter(date=today, status='Present').count()
-    absent_today = attendance_scope.filter(date=today, status='Absent').count()
+    present_today = attendance_scope.filter(date=today, status__iexact='Present').count()
+    absent_today = attendance_scope.filter(date=today, status__iexact='Absent').count()
+    total_marked_today = attendance_scope.filter(date=today).count()
 
     # TenantManager intentionally hides payroll and compliance rows from
     # Managers. The dashboard may expose aggregate counts only, so use the
@@ -33,12 +34,12 @@ def dashboard_stats(request):
         payroll_scope = Payroll.objects.filter(employee__in=employee_scope)
 
     total_payroll = payroll_scope.count()
-    pending_payroll = payroll_scope.filter(status='Pending').count()
-    paid_payroll = payroll_scope.filter(status='Paid').count()
-    paid_amount = payroll_scope.filter(status='Paid').aggregate(
+    pending_payroll = payroll_scope.filter(status__iexact='Pending').count()
+    paid_payroll = payroll_scope.filter(status__iexact='Paid').count()
+    paid_amount = payroll_scope.filter(status__iexact='Paid').aggregate(
         total=Sum('net_salary')
     )['total'] or 0
-    pending_amount = payroll_scope.filter(status='Pending').aggregate(
+    pending_amount = payroll_scope.filter(status__iexact='Pending').aggregate(
         total=Sum('net_salary')
     )['total'] or 0
     current_month = payroll_scope.filter(month=today.month, year=today.year)
@@ -51,24 +52,24 @@ def dashboard_stats(request):
     else:
         compliance_scope = ComplianceDocument.objects.filter(employee__in=employee_scope)
 
-    valid_documents = compliance_scope.filter(status='Valid').count()
-    expiring_documents = compliance_scope.filter(status='Expiring Soon').count()
-    expired_documents = compliance_scope.filter(status='Expired').count()
+    valid_documents = compliance_scope.filter(status__iexact='Valid').count()
+    expiring_documents = compliance_scope.filter(status__iexact='Expiring Soon').count()
+    expired_documents = compliance_scope.filter(status__iexact='Expired').count()
 
     data = {
         'employees': {'total': total_employees, 'active': active_employees},
         'attendance': {
             'present_today': present_today,
             'absent_today': absent_today,
-            'total_marked': present_today + absent_today,
+            'total_marked': total_marked_today,
         },
         'payroll': {
             'total_records': total_payroll,
             'pending': pending_payroll,
             'paid': paid_payroll,
             'current_month_records': current_month.count(),
-            'current_month_pending': current_month.filter(status='Pending').count(),
-            'current_month_paid': current_month.filter(status='Paid').count(),
+            'current_month_pending': current_month.filter(status__iexact='Pending').count(),
+            'current_month_paid': current_month.filter(status__iexact='Paid').count(),
         },
         'compliance': {'valid': valid_documents, 'expiring_soon': expiring_documents, 'expired': expired_documents},
     }
@@ -84,7 +85,7 @@ def dashboard_stats(request):
             current_month.aggregate(total=Sum('net_salary'))['total'] or 0
         )
         data['payroll']['current_month_pending_amount'] = float(
-            current_month.filter(status='Pending').aggregate(total=Sum('net_salary'))['total'] or 0
+            current_month.filter(status__iexact='Pending').aggregate(total=Sum('net_salary'))['total'] or 0
         )
     return JsonResponse(data)
 
