@@ -1321,14 +1321,18 @@ async function handleLeaveDelete(leave: LeaveRequest) {
   )
 
   const today = getBusinessDateString()
-  const todayAttendance = attendance.filter(record => record.date === today)
+  // API date values may be serialized as either YYYY-MM-DD or ISO timestamps.
+  // Normalize before comparing so today's records are not silently excluded.
+  const todayAttendance = attendance.filter(
+    record => String(record.date || '').slice(0, 10) === today
+  )
 
   const todayPresent = todayAttendance.filter(
-    record => record.status === 'Present'
+    record => String(record.status || '').trim().toLowerCase() === 'present'
   ).length
 
   const todayAbsent = todayAttendance.filter(
-    record => record.status === 'Absent'
+    record => String(record.status || '').trim().toLowerCase() === 'absent'
   ).length
 
   const attendanceTotal = todayPresent + todayAbsent
@@ -1341,7 +1345,7 @@ async function handleLeaveDelete(leave: LeaveRequest) {
   const currentYear = new Date().getFullYear()
 
   const monthlyPayroll = payroll.filter(record =>
-    record.month === currentMonth && record.year === currentYear
+    Number(record.month) === currentMonth && Number(record.year) === currentYear
   )
 
   const monthlyExpenditure = monthlyPayroll.reduce(
@@ -1349,8 +1353,14 @@ async function handleLeaveDelete(leave: LeaveRequest) {
     0
   )
 
-  const paidPayroll = payroll.filter(record => record.status === 'Paid')
-  const pendingPayroll = payroll.filter(record => record.status === 'Pending')
+  // Normalize API status values before grouping; this keeps dashboard totals
+  // correct if a backend response contains different casing or whitespace.
+  const paidPayroll = payroll.filter(
+    record => String(record.status || '').trim().toLowerCase() === 'paid'
+  )
+  const pendingPayroll = payroll.filter(
+    record => String(record.status || '').trim().toLowerCase() === 'pending'
+  )
 
   const paidAmount = paidPayroll.reduce(
     (total, record) => total + Number(record.net_salary || 0),
