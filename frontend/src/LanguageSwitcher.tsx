@@ -1270,8 +1270,11 @@ function translatePage(language: Language) {
       if (current !== null && !saved!.has(attribute)) saved!.set(attribute, current)
       const original = saved!.get(attribute)
       if (original === undefined) return
-      const translated = dictionary[original]
-      const nextValue = language === 'en' ? original : translated || original
+      const translated = dictionary[original] || Object.keys(dictionary)
+        .filter(key => key.length >= 4 && original.includes(key))
+        .sort((a, b) => b.length - a.length)
+        .reduce((value, key) => value.split(key).join(dictionary[key]), original)
+      const nextValue = language === 'en' ? original : translated
       if (current !== nextValue) element.setAttribute(attribute, nextValue)
     })
   })
