@@ -106,8 +106,8 @@ def monthly_hr_analytics(request):
         )
         if request.company_role == 'Manager':
             attendance_records = attendance_records.filter(employee__manager=request.user)
-        present = attendance_records.filter(status='Present').count()
-        absent = attendance_records.filter(status='Absent').count()
+        present = attendance_records.filter(status__iexact='Present').count()
+        absent = attendance_records.filter(status__iexact='Absent').count()
         attendance_data.append({
             'month': f'{year}-{month_index:02d}',
             'present': present,
@@ -120,8 +120,8 @@ def monthly_hr_analytics(request):
             payroll_records = Payroll.objects.filter(
                 employee__company=request.company, year=year, month=month_index
             )
-            paid_amount = payroll_records.filter(status='Paid').aggregate(total=Sum('net_salary'))['total'] or 0
-            pending_amount = payroll_records.filter(status='Pending').aggregate(total=Sum('net_salary'))['total'] or 0
+            paid_amount = payroll_records.filter(status__iexact='Paid').aggregate(total=Sum('net_salary'))['total'] or 0
+            pending_amount = payroll_records.filter(status__iexact='Pending').aggregate(total=Sum('net_salary'))['total'] or 0
             payroll_data.append({
                 'month': f'{year}-{month_index:02d}',
                 'paid_amount': float(paid_amount),
