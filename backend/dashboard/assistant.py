@@ -1739,7 +1739,8 @@ def is_company_employee_list_question(question):
         "employee count", "number of employees", "how many employees",
         "total employees", "active employees", "inactive employees",
         "employee list", "list employees", "show employees",
-        "workforce count",
+        "employee overview", "overview of employees",
+        "employee breakdown", "workforce count",
     ])
 
 
