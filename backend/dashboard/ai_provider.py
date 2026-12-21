@@ -6,6 +6,7 @@ back to its deterministic, tenant-scoped rules assistant.
 import json
 import logging
 import os
+import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -14,6 +15,24 @@ logger = logging.getLogger(__name__)
 
 def generative_ai_enabled():
     return bool(os.environ.get("WORKGUARD_AI_API_KEY", "").strip())
+
+
+def _safe_provider_error(exc):
+    """Extract a short provider error message without logging credentials."""
+    try:
+        body = exc.read(4096).decode("utf-8", errors="replace")
+        data = json.loads(body)
+        error = data.get("error", {}) if isinstance(data, dict) else {}
+        message = error.get("message", "") if isinstance(error, dict) else ""
+        if not isinstance(message, str):
+            message = ""
+        message = re.sub(r"(?i)bearer\\s+\\S+", "Bearer [REDACTED]", message)
+        message = re.sub(r"gsk_[A-Za-z0-9_-]+", "[REDACTED_KEY]", message)
+        message = re.sub(r"(?i)(api[_ -]?key\\s*[:=]\\s*)\\S+", r"\\1[REDACTED]", message)
+        message = re.sub(r"\\s+", " ", message).strip()
+        return message[:240] or "No provider error message was supplied."
+    except Exception:
+        return "The provider did not return a readable error message."
 
 
 def generate_answer(question, factual_context, role, company_name):
@@ -57,8 +76,8 @@ def generate_answer(question, factual_context, role, company_name):
             {
                 "role": "user",
                 "content": (
-                    f"Question:\n{question}\n\n"
-                    f"Authorized WorkGuard facts:\n{safe_context}"
+                    f"Question:\\n{question}\\n\\n"
+                    f"Authorized WorkGuard facts:\\n{safe_context}"
                 ),
             },
         ],
@@ -84,10 +103,9 @@ def generate_answer(question, factual_context, role, company_name):
 
         logger.error("Groq returned a response without usable message content (model=%s).", model)
     except HTTPError as exc:
-        # Log only the HTTP status. Never log request headers, API key, or response body.
-        logger.error("Groq API rejected the request (HTTP %s). Check the configured key, model, and request settings.", exc.code)
+        safe_message = _safe_provider_error(exc)
+        logger.error("Groq API rejected the request (HTTP %s): %s", exc.code, safe_message)
     except URLError as exc:
-        # The exception reason may contain connection details, so log only its type.
         logger.error("Could not connect to Groq API (reason_type=%s).", type(exc.reason).__name__)
     except (TimeoutError, OSError) as exc:
         logger.error("Groq API request failed due to a network or timeout error (error_type=%s).", type(exc).__name__)
