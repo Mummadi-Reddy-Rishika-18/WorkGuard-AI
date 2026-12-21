@@ -66,9 +66,6 @@ def dashboard_stats(request):
             'total_records': total_payroll,
             'pending': pending_payroll,
             'paid': paid_payroll,
-            'paid_amount': float(paid_amount),
-            'pending_amount': float(pending_amount),
-            'total_amount': float(paid_amount + pending_amount),
             'current_month_records': current_month.count(),
             'current_month_pending': current_month.filter(status='Pending').count(),
             'current_month_paid': current_month.filter(status='Paid').count(),
@@ -79,6 +76,10 @@ def dashboard_stats(request):
         # Managers can see payroll record counts, but never salary amounts.
         data['leaves'] = {'pending': LeaveRequest.objects.filter(status='Pending', employee__in=employee_scope).count()}
     else:
+        # Salary amounts are visible only to the company Owner.
+        data['payroll']['paid_amount'] = float(paid_amount)
+        data['payroll']['pending_amount'] = float(pending_amount)
+        data['payroll']['total_amount'] = float(paid_amount + pending_amount)
         data['payroll']['current_month_amount'] = float(
             current_month.aggregate(total=Sum('net_salary'))['total'] or 0
         )
