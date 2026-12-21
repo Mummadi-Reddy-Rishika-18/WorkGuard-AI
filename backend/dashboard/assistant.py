@@ -2112,7 +2112,11 @@ def assistant_ask(request):
         question = body.get("question", "")
         requested_language = body.get("language", "en")
         supported_languages = {"en", "kn", "hi", "te", "ta", "ml"}
-        language = requested_language if requested_language in supported_languages else "en"
+        language = (
+            requested_language
+            if isinstance(requested_language, str) and requested_language in supported_languages
+            else "en"
+        )
 
         if not isinstance(question, str):
             return JsonResponse({
