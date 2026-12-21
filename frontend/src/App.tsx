@@ -506,7 +506,7 @@ function App() {
       const response = await apiFetch(`${API}/dashboard/assistant/ask/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, language: localStorage.getItem("workguard_language") || "en" }),
       })
       const result = await readResponse(response)
       if (!response.ok || result.success === false) {
